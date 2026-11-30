@@ -1,0 +1,13 @@
+tag,box_max_cfm,box_min_cfm,trunk_position,branch_loss_in,stroke_s,description
+VAV-1,1600,400,0.10,0.10,90,Near the AHU - short branch
+VAV-2,1600,400,0.15,0.35,90,Near the AHU - long small branch
+VAV-3,1800,450,0.25,0.15,90,
+VAV-4,1800,450,0.35,0.40,90,
+VAV-5,1600,400,0.45,0.10,90,
+VAV-6,1800,450,0.50,0.25,90,
+VAV-7,1600,400,0.60,0.50,90,
+VAV-8,1800,450,0.67,0.20,90,At the static sensor
+VAV-9,1600,400,0.75,0.30,90,
+VAV-10,1600,400,0.85,0.15,90,
+VAV-11,1600,400,0.92,0.45,90,
+VAV-12,1600,400,1.00,0.60,90,End of the longest run - critical box

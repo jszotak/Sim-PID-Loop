@@ -1,0 +1,41 @@
+# Scenario 1: AHU supply fan start-up and duct static pressure control
+#
+# The trainee's controller starts the fan (sf_ss) and runs the static
+# pressure PID: duct_static (0-5 in.) in, sf_spd_cmd (0-100 %) out.
+# Every value under params is optional; defaults are in
+# pidsim/scenarios/ahu_startup_static.py.
+
+scenario: ahu_startup_static
+title: AHU start-up and duct static
+description: >
+  Occupied start-up with the VAV boxes open and calling for 75 % of their
+  maximum airflow. Static builds slowly until the fan meets the box demand,
+  then the boxes throttle and the fan-speed-to-static response gets much faster.
+
+vav_schedule: ../vav_schedule.csv
+
+params:
+  design_cfm: 20000          # fan design airflow
+  design_tsp: 4.5            # total static at design, full speed
+  shutoff_in: 6.0
+  internal_loss_in: 2.0      # filters, coils, casing at design
+  loss_to_sensor_in: 1.0     # trunk loss, fan to the static sensor, all boxes at max
+  sensor_position: 0.67      # 2/3 down the longest run
+  duct_volume_ft3: 2500
+  accel_s: 30
+  decel_s: 30
+  min_speed_pct: 20
+  sensor_damping_s: 1.0
+  sensor_noise_in: 0.015
+  hs_setpoint_in: 3.5
+  demand_pct: 75
+
+initial:
+  sf_ss: false
+  sf_spd_cmd: 0
+
+timeline: []
+  # examples:
+  # - { at: 600, set_demand: 50 }        # occupancy step
+  # - { at: 900, boxes_to_min: true }
+  # - { at: 1200, static_tube_off: true }
