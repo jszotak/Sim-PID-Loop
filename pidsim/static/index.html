@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PID Tuning Bench</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10);
+  --series-1: #257de0;   /* duct static, airflow */
+  --series-2: #f47230;   /* speed command */
+  --series-3: #00b894;   /* actual fan speed, true static */
+  --series-7: #6a4ce2;   /* saved run overlay */
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  --good-text: #006c10;
+  --accent: #257de0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-7: #9887ef;
+    --good-text: #53c556; --accent: #338ced;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-7: #9887ef;
+  --good-text: #53c556; --accent: #338ced;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; padding: 10px 16px;
+  border-bottom: 1px solid var(--border); background: var(--surface-1); }
+header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+header .muted { color: var(--text-secondary); }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 12px; padding: 12px; }
+@media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.card h2 { font-size: 13px; margin: 0 0 8px; font-weight: 600; }
+.card h2 .muted { font-weight: 400; }
+.muted { color: var(--text-secondary); }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+button, select, input { font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 9px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--text-secondary); }
+button.primary { background: var(--accent); color: #fff; border-color: transparent; }
+input[type=number] { width: 80px; }
+.panel { position: relative; }
+.panel + .panel { margin-top: 2px; }
+.panel-head { display: flex; align-items: baseline; gap: 14px; padding: 2px 0; }
+.panel-head .title { font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-secondary); font-size: 12px; }
+.legend span::before { content: ""; display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--c);
+  vertical-align: middle; margin-right: 5px; }
+.legend span.dash::before { border-top-style: dashed; }
+.legend span.tick::before { width: 2px; height: 9px; border-top: 0; background: var(--c); }
+canvas { display: block; width: 100%; }
+#tip { position: fixed; pointer-events: none; display: none; z-index: 10; background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.12); min-width: 170px; }
+#tip .row { display: flex; justify-content: space-between; gap: 12px; }
+#tip .sw { display: inline-block; width: 10px; height: 2px; background: var(--c); vertical-align: middle; margin-right: 5px; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.tile { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+.tile .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .l { color: var(--text-secondary); font-size: 12px; }
+.status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.status i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); display: inline-block; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+td.num, th.num { text-align: right; }
+.bar { position: relative; height: 10px; width: 110px; background: var(--grid); border-radius: 4px; overflow: hidden; }
+.bar > div { position: absolute; left: 0; top: 0; bottom: 0; background: var(--series-1); border-radius: 0 4px 4px 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-variant-numeric: tabular-nums; }
+.kv div:nth-child(odd) { color: var(--text-secondary); }
+.row-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+.events { max-height: 220px; overflow: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.events div { padding: 1px 0; border-bottom: 1px solid var(--grid); }
+.err { color: var(--critical); }
+details summary { cursor: pointer; font-weight: 600; margin: 4px 0; }
+label.chk { display: inline-flex; gap: 5px; align-items: center; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<header>
+  <h1 id="unitName">PID Tuning Bench</h1>
+  <span id="scenarioTitle" class="muted"></span>
+  <span id="simTime" class="muted"></span>
+  <span id="hostInfo" class="muted"></span>
+  <span id="linkInfo" class="muted"></span>
+</header>
+
+<div class="layout">
+<main class="stack">
+  <section class="card" aria-label="Live trend">
+    <div class="toolbar">
+      <span class="muted">Window</span>
+      <span class="seg" id="winSeg">
+        <button data-win="120">2 min</button><button data-win="300" aria-pressed="true">5 min</button><button data-win="900">15 min</button><button data-win="1800">30 min</button>
+      </span>
+      <label class="chk"><input type="checkbox" id="showTrue"> True static</label>
+      <label class="chk"><input type="checkbox" id="showMark" checked> Score mark</label>
+      <span class="muted">Overlay</span>
+      <select id="overlaySel"><option value="">none</option></select>
+      <button id="pauseBtn">Pause</button>
+      <a id="csvLink" href="/api/trend.csv" download><button type="button">Download CSV</button></a>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><span class="title">Duct static</span><span class="muted">in. w.c.</span>
+        <div class="legend">
+          <span style="--c:var(--series-1)">Static (transmitter)</span>
+          <span class="dash" style="--c:var(--text-secondary)">Setpoint</span>
+          <span id="lgTrue" style="--c:var(--series-3); display:none">True static</span>
+          <span id="lgOverlay" class="dash" style="--c:var(--series-7); display:none">Saved run</span>
+        </div></div>
+      <canvas id="cStatic" height="220" aria-label="Duct static pressure trend"></canvas>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span class="title">Fan</span><span class="muted">%</span>
+        <div class="legend">
+          <span style="--c:var(--series-2)">Speed command (PID output)</span>
+          <span style="--c:var(--series-3)">Actual speed</span>
+          <span class="tick" style="--c:var(--text-secondary)">Command received</span>
+        </div></div>
+      <canvas id="cFan" height="150" aria-label="Fan speed trend"></canvas>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><span class="title">Airflow</span><span class="muted">cfm</span>
+        <div class="legend">
+          <span style="--c:var(--series-1)">Supply airflow</span>
+          <span class="dash" style="--c:var(--text-secondary)">VAV demand</span>
+        </div></div>
+      <canvas id="cFlow" height="120" aria-label="Airflow trend"></canvas>
+    </div>
+  </section>
+
+  <section class="card" aria-label="VAV boxes">
+    <h2>VAV boxes <span class="muted">in duct order, fan first</span></h2>
+    <table id="boxTable"><thead><tr>
+      <th>Box</th><th class="num">Trunk pos.</th><th class="num">Branch loss</th><th>Damper</th>
+      <th class="num">Damper %</th><th class="num">Airflow</th><th class="num">Setpoint</th><th class="num">Inlet static</th><th>State</th>
+    </tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="card">
+    <h2>Event log</h2>
+    <div class="events" id="events"></div>
+  </section>
+</main>
+
+<aside class="stack">
+  <section class="card" aria-label="Now">
+    <div class="tiles">
+      <div class="tile"><div class="l">Duct static</div><div class="v" id="tStatic">-</div></div>
+      <div class="tile"><div class="l">Setpoint</div><div class="v" id="tSp">-</div></div>
+      <div class="tile"><div class="l">Speed command</div><div class="v" id="tOut">-</div></div>
+      <div class="tile"><div class="l">Actual speed</div><div class="v" id="tSpeed">-</div></div>
+      <div class="tile"><div class="l">Process gain now</div><div class="v" id="tGain">-</div></div>
+      <div class="tile"><div class="l">Boxes satisfied</div><div class="v" id="tBoxes">-</div></div>
+      <div class="tile"><div class="l">Fan</div><div id="tFan"></div></div>
+      <div class="tile"><div class="l">High static switch</div><div id="tHs"></div></div>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Tuning scores">
+    <h2>Tuning scores <span class="muted" id="markLabel"></span></h2>
+    <div class="kv" id="scores"></div>
+    <div class="row-form">
+      <span class="muted">Score against SP</span>
+      <input type="number" id="scoreSp" step="0.05" placeholder="LOOP_SP" style="width:96px">
+      <button id="markBtn">Mark now</button>
+    </div>
+    <div class="row-form">
+      <input id="runName" placeholder="Run name, e.g. Kp 60 Ti 30" style="flex:1">
+      <button id="saveRun">Save run</button>
+      <button id="clearRuns">Clear saved</button>
+    </div>
+    <div id="runsList" class="muted" style="font-size:12px"></div>
+  </section>
+
+  <section class="card" aria-label="Scenario">
+    <h2>Scenario</h2>
+    <div class="row-form">
+      <select id="scenarioSel" style="flex:1"></select>
+      <button class="primary" id="resetBtn">Reset</button>
+    </div>
+    <div class="muted" id="scenarioDesc" style="font-size:12px"></div>
+  </section>
+
+  <section class="card" aria-label="Disturbances">
+    <h2>Disturbances</h2>
+    <div class="row-form">
+      <span>VAV demand</span>
+      <input type="number" id="demand" min="0" max="100" step="5"> <span class="muted">%</span>
+      <button id="demandBtn">Apply</button>
+    </div>
+    <div class="row-form">
+      <button id="minBtn">Boxes to minimum</button>
+      <button id="backBtn">Boxes back to demand</button>
+      <button id="hsResetBtn">High static reset</button>
+    </div>
+    <div id="actionMsg" class="err"></div>
+  </section>
+
+  <section class="card" aria-label="Faults">
+    <h2>Faults</h2>
+    <div id="faults"></div>
+  </section>
+
+  <section class="card" aria-label="Settings">
+    <details><summary>Process settings</summary><div id="params"></div></details>
+  </section>
+
+  <section class="card" aria-label="BACnet">
+    <h2>BACnet</h2>
+    <div id="bacnet" style="font-size:12px"></div>
+  </section>
+</aside>
+</div>
+<div id="tip" role="status"></div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const unitQ = new URLSearchParams(location.search).get("unit") || "";
+const q = (extra = {}) => "?" + new URLSearchParams({ ...(unitQ ? { unit: unitQ } : {}), ...extra });
+const fmt = (v, d = 2) => (v === null || v === undefined || Number.isNaN(v)) ? "-" : Number(v).toFixed(d);
+
+let samples = [];          // trend samples
+let seq = 0;
+let windowS = 300;
+let mark = { t: 0, label: "reset" };
+let runs = [];
+let state = null;
+let hoverT = null;
+
+function css(name) { return getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim(); }
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...(unitQ ? { unit: unitQ } : {}), ...body }) });
+  const j = await r.json().catch(() => ({ ok: false, error: r.statusText }));
+  $("actionMsg").textContent = j.ok ? "" : (j.error || "failed");
+  return j;
+}
+
+// ----- trend polling -------------------------------------------------------------
+async function pollTrend() {
+  try {
+    const r = await (await fetch("/api/trend" + q({ since: seq }))).json();
+    if (r.seq < seq) { samples = []; }
+    if (r.samples.length && samples.length && r.samples[0].seq <= samples[samples.length - 1].seq) samples = [];
+    samples.push(...r.samples);
+    if (samples.length > 9000) samples.splice(0, samples.length - 9000);
+    seq = r.seq;
+    mark = r.mark;
+    draw();
+  } catch (e) { $("simTime").textContent = "disconnected"; }
+}
+
+// ----- charts ----------------------------------------------------------------------
+const panels = [
+  { id: "cStatic", fixedMin: 0, minSpan: 0.5, unit: "in.", digits: 2,
+    series: (s) => [
+      { key: "pv", label: "Static", color: "--series-1", width: 2 },
+      { key: "sp", label: "Setpoint", color: "--text-secondary", width: 1.5, dash: [6, 4] },
+      ...($("showTrue").checked ? [{ key: "true", label: "True static", color: "--series-3", width: 1 }] : []),
+    ], overlay: "pv" },
+  { id: "cFan", fixedMin: 0, fixedMax: 100, unit: "%", digits: 1, ticks: true,
+    series: () => [
+      { key: "out", label: "Command", color: "--series-2", width: 2, step: true },
+      { key: "speed", label: "Actual", color: "--series-3", width: 2 },
+    ], overlay: "out" },
+  { id: "cFlow", fixedMin: 0, minSpan: 2000, unit: "cfm", digits: 0,
+    series: () => [
+      { key: "cfm", label: "Supply", color: "--series-1", width: 2 },
+      { key: "demand", label: "Demand", color: "--text-secondary", width: 1.5, dash: [6, 4] },
+    ] },
+];
+const PAD = { l: 52, r: 64, t: 6, b: 20 };
+
+function niceStep(span, n) {
+  const raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+}
+
+function visible() {
+  if (!samples.length) return { pts: [], t0: 0, t1: windowS };
+  const t1 = samples[samples.length - 1].t;
+  const t0 = Math.max(0, t1 - windowS);
+  let i = samples.length - 1;
+  while (i > 0 && samples[i - 1].t >= t0) i--;
+  return { pts: samples.slice(Math.max(0, i - 1)), t0: Math.max(0, t1 - windowS), t1: Math.max(t1, windowS) };
+}
+
+function overlayRun() { const n = $("overlaySel").value; return runs.find((r) => r.name === n) || null; }
+
+function draw() {
+  const { pts, t0, t1 } = visible();
+  const run = overlayRun();
+  $("lgTrue").style.display = $("showTrue").checked ? "" : "none";
+  $("lgOverlay").style.display = run ? "" : "none";
+  for (const p of panels) drawPanel(p, pts, t0, t1, run);
+}
+
+function drawPanel(p, pts, t0, t1, run) {
+  const cv = $(p.id), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = Number(cv.getAttribute("height"));
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.style.height = H + "px"; }
+  cv.height = Math.round(H * dpr);
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const series = p.series();
+  const runPts = run && p.overlay ? run.samples.map((s) => ({ t: s.t + mark.t, v: s[p.overlay] })) : [];
+  // y range
+  let lo = p.fixedMin ?? Infinity, hi = p.fixedMax ?? -Infinity;
+  if (p.fixedMax === undefined) {
+    for (const s of pts) for (const se of series) { const v = s[se.key]; if (v !== null && v !== undefined) { hi = Math.max(hi, v); lo = Math.min(lo, v); } }
+    for (const r of runPts) if (r.t >= t0 && r.v != null) hi = Math.max(hi, r.v);
+    if (!Number.isFinite(hi)) hi = p.minSpan;
+    hi = Math.max(hi * 1.1, (lo || 0) + p.minSpan);
+  }
+  if (!Number.isFinite(lo)) lo = 0;
+  const x0 = PAD.l, x1 = W - PAD.r, y0 = H - PAD.b, y1 = PAD.t;
+  const X = (t) => x0 + (t - t0) / (t1 - t0) * (x1 - x0);
+  const Y = (v) => y0 - (v - lo) / (hi - lo) * (y0 - y1);
+  // grid + axes
+  g.font = "11px system-ui, sans-serif";
+  g.fillStyle = css("--text-secondary");
+  g.strokeStyle = css("--grid"); g.lineWidth = 1;
+  const ys = niceStep(hi - lo, 4);
+  g.textAlign = "right"; g.textBaseline = "middle";
+  for (let v = Math.ceil(lo / ys) * ys; v <= hi + 1e-9; v += ys) {
+    const y = Math.round(Y(v)) + 0.5;
+    g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke();
+    g.fillText(v.toFixed(p.digits === 0 ? 0 : ys < 0.1 ? 2 : 1), x0 - 6, y);
+  }
+  // time axis: seconds for windows up to 5 min, whole minutes beyond
+  const inMin = (t1 - t0) > 300;
+  const xs = inMin ? Math.max(60, niceStep((t1 - t0) / 60, 8) * 60) : niceStep(t1 - t0, 8);
+  g.textAlign = "center"; g.textBaseline = "top";
+  for (let t = Math.ceil(t0 / xs) * xs; t <= t1 + 1e-9; t += xs) {
+    const x = Math.round(X(t)) + 0.5;
+    g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y0 + 4); g.strokeStyle = css("--axis"); g.stroke();
+    g.fillText(inMin ? (t / 60).toFixed(0) + " min" : t.toFixed(0) + " s", x, y0 + 5);
+  }
+  g.strokeStyle = css("--axis");
+  g.beginPath(); g.moveTo(x0, y0 + 0.5); g.lineTo(x1, y0 + 0.5); g.stroke();
+  // score mark
+  if ($("showMark").checked && mark.t >= t0 && mark.t <= t1) {
+    const x = Math.round(X(mark.t)) + 0.5;
+    g.save(); g.setLineDash([2, 3]); g.strokeStyle = css("--text-secondary");
+    g.beginPath(); g.moveTo(x, y1); g.lineTo(x, y0); g.stroke(); g.restore();
+  }
+  // high static trip shading on the static panel
+  if (p.id === "cStatic") {
+    g.fillStyle = css("--critical"); g.globalAlpha = 0.08;
+    let start = null;
+    for (const s of pts) {
+      if (!s.hs_ok && start === null) start = s.t;
+      if (s.hs_ok && start !== null) { g.fillRect(X(start), y1, X(s.t) - X(start), y0 - y1); start = null; }
+    }
+    if (start !== null) g.fillRect(X(start), y1, x1 - X(start), y0 - y1);
+    g.globalAlpha = 1;
+  }
+  g.save(); g.beginPath(); g.rect(x0, y1 - 2, x1 - x0, y0 - y1 + 4); g.clip();
+  // overlay (saved run), aligned at its mark
+  if (runPts.length) line(g, runPts.filter((r) => r.t >= t0 - 1), X, Y, css("--series-7"), 1.5, [5, 4], false, "v");
+  for (const se of series) line(g, pts, X, Y, css(se.color), se.width, se.dash, se.step, se.key);
+  g.restore();
+  // command arrival ticks
+  if (p.ticks) {
+    g.strokeStyle = css("--text-secondary"); g.lineWidth = 1;
+    for (const s of pts) if (s.cmd && s.t >= t0) { const x = Math.round(X(s.t)) + 0.5; g.beginPath(); g.moveTo(x, y0 - 7); g.lineTo(x, y0); g.stroke(); }
+  }
+  // selective direct labels: last value of the solid series at the right edge
+  const last = pts[pts.length - 1];
+  if (last) {
+    g.textAlign = "left"; g.textBaseline = "middle"; g.fillStyle = css("--text-primary");
+    const placed = [];
+    for (const se of series) {
+      if (se.dash || last[se.key] == null) continue;
+      let y = Y(last[se.key]);
+      for (const py of placed) if (Math.abs(py - y) < 12) y = py + 12;
+      placed.push(y);
+      g.fillText(fmt(last[se.key], p.digits), x1 + 6, Math.min(y0, Math.max(y1 + 6, y)));
+    }
+  }
+  // crosshair
+  if (hoverT !== null && hoverT >= t0 && hoverT <= t1) {
+    const x = Math.round(X(hoverT)) + 0.5;
+    g.strokeStyle = css("--text-secondary"); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x, y1); g.lineTo(x, y0); g.stroke();
+    const s = nearest(pts, hoverT);
+    if (s) for (const se of series) {
+      const v = s[se.key]; if (v == null) continue;
+      g.beginPath(); g.arc(X(s.t), Y(v), 4, 0, Math.PI * 2);
+      g.fillStyle = css(se.color); g.fill(); g.lineWidth = 2; g.strokeStyle = css("--surface-1"); g.stroke();
+    }
+  }
+  cv._map = { X, x0, x1, t0, t1 };
+}
+
+function line(g, pts, X, Y, color, width, dash, step, key) {
+  g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash || []); g.lineJoin = "round";
+  g.beginPath();
+  let started = false, prevY = null;
+  for (const s of pts) {
+    const v = s[key];
+    if (v === null || v === undefined) { started = false; continue; }
+    const x = X(s.t), y = Y(v);
+    if (!started) { g.moveTo(x, y); started = true; }
+    else { if (step && prevY !== null) g.lineTo(x, prevY); g.lineTo(x, y); }
+    prevY = y;
+  }
+  g.stroke(); g.setLineDash([]);
+}
+
+function nearest(pts, t) {
+  if (!pts.length) return null;
+  let lo = 0, hi = pts.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m].t < t) lo = m; else hi = m; }
+  return Math.abs(pts[lo].t - t) < Math.abs(pts[hi].t - t) ? pts[lo] : pts[hi];
+}
+
+function onHover(ev) {
+  const cv = ev.currentTarget, m = cv._map; if (!m) return;
+  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left;
+  if (x < m.x0 || x > m.x1) { hideTip(); return; }
+  hoverT = m.t0 + (x - m.x0) / (m.x1 - m.x0) * (m.t1 - m.t0);
+  const s = nearest(visible().pts, hoverT);
+  if (!s) return;
+  const rows = [
+    ["--series-1", "Static", fmt(s.pv, 3) + " in."], ["--text-secondary", "Setpoint", s.sp == null ? "-" : fmt(s.sp, 2) + " in."],
+    ["--series-3", "True static", fmt(s.true, 3) + " in."], ["--series-2", "Command", fmt(s.out, 1) + " %"],
+    ["--series-3", "Actual speed", fmt(s.speed, 1) + " %"], ["--series-1", "Airflow", fmt(s.cfm, 0) + " cfm"],
+    ["--text-secondary", "Demand", fmt(s.demand, 0) + " cfm"], ["", "Discharge", fmt(s.discharge, 2) + " in."],
+    ["", "Boxes satisfied", fmt(s.satisfied, 0)], ["", "Gain", fmt(s.gain, 4) + " in./%"],
+  ];
+  const tip = $("tip");
+  tip.innerHTML = `<div class="muted">${s.t.toFixed(1)} s${s.cmd ? " · command received" : ""}${s.hs_ok ? "" : " · HIGH STATIC TRIPPED"}</div>` +
+    rows.map(([c, l, v]) => `<div class="row"><span>${c ? `<i class="sw" style="--c:var(${c})"></i>` : ""}${l}</span><b>${v}</b></div>`).join("");
+  tip.style.display = "block";
+  const tw = tip.offsetWidth;
+  tip.style.left = (ev.clientX + 14 + tw > innerWidth ? ev.clientX - tw - 14 : ev.clientX + 14) + "px";
+  tip.style.top = (ev.clientY + 12) + "px";
+  draw();
+}
+function hideTip() { hoverT = null; $("tip").style.display = "none"; draw(); }
+for (const p of panels) { const cv = $(p.id); cv.addEventListener("mousemove", onHover); cv.addEventListener("mouseleave", hideTip); }
+
+// ----- state, scores, runs --------------------------------------------------------
+function statusHtml(ok, good, bad, warn) {
+  const c = ok ? "--good" : (warn ? "--warning" : "--critical");
+  return `<span class="status" style="--c:var(${c})"><i></i>${ok ? "✓ " + good : (warn ? "! " : "✕ ") + bad}</span>`;
+}
+
+let scenariosLoaded = false, faultsBuilt = false, paramsBuilt = false;
+async function pollState() {
+  let st;
+  try { st = await (await fetch("/api/state" + q())).json(); } catch (e) { return; }
+  state = st;
+  const s = st.signals, u = st.unit, h = st.host;
+  $("unitName").textContent = `${u.name} · device ${u.device_instance}`;
+  $("scenarioTitle").textContent = u.scenario;
+  $("simTime").textContent = `t = ${u.sim_time.toFixed(1)} s`;
+  $("hostInfo").textContent = `${h.name} · router ${h.device_instance} · network ${h.virtual_network}` +
+    (h.demo ? " · DEMO" : "") + (h.speed !== 1 ? ` · ${h.speed}× speed` : "") + (h.paused ? " · PAUSED" : "");
+  $("pauseBtn").textContent = h.paused ? "Resume" : "Pause";
+  const ctl = st.controller;
+  $("linkInfo").textContent = `controller ${ctl.device_instance}: ${ctl.status}`;
+  $("tStatic").textContent = fmt(s.duct_static, 2) + " in.";
+  $("tSp").textContent = st.loop.setpoint == null ? "not written" : fmt(st.loop.setpoint, 2) + " in.";
+  $("tOut").textContent = fmt(st.loop.output, 1) + " %";
+  $("tSpeed").textContent = fmt(s.sf_speed, 1) + " %";
+  $("tGain").textContent = fmt(s.process_gain, 3) + " in./%";
+  $("tBoxes").textContent = `${s.boxes_satisfied} / ${st.boxes.length}`;
+  $("tFan").innerHTML = statusHtml(s.sf_status, "Running", st.inputs.sf_ss ? "Not proven" : "Off", !st.inputs.sf_ss);
+  $("tHs").innerHTML = statusHtml(s.hi_static, "Normal", "Tripped");
+  if (document.activeElement !== $("demand")) $("demand").value = st.params.demand_pct;
+  // boxes
+  $("boxTable").querySelector("tbody").innerHTML = st.boxes.map((b) => {
+    const label = b.starved ? `<span class="status" style="--c:var(--warning)"><i></i>! Starved</span>`
+      : b.satisfied ? (b.pos < 98 ? "Throttling" : "Satisfied") : (b.cfm > b.sp ? "Over, closing" : "Opening");
+    return `<tr><td>${b.tag}</td><td class="num">${b.trunk_position.toFixed(2)}</td><td class="num">${b.branch_loss_in.toFixed(2)} in.</td>
+      <td><div class="bar" title="${b.pos}%"><div style="width:${b.pos}%"></div></div></td><td class="num">${b.pos.toFixed(0)}</td>
+      <td class="num">${b.cfm.toFixed(0)}</td><td class="num">${b.sp.toFixed(0)}</td><td class="num">${b.inlet.toFixed(2)} in.</td><td>${label}</td></tr>`;
+  }).join("");
+  // events
+  $("events").innerHTML = st.events.map((e) => `<div><span class="muted">${e.t} · ${e.sim.toFixed ? e.sim.toFixed(1) : e.sim} s</span> ${escapeHtml(e.text)}</div>`).join("");
+  // bacnet
+  $("bacnet").innerHTML =
+    `<table><thead><tr><th>Simulator object</th><th class="num">Value</th><th>Priority</th></tr></thead><tbody>` +
+    st.commands.map((c) => `<tr><td>${c.object} ${c.name}</td><td class="num">${typeof c.present_value === "number" ? fmt(c.present_value, 2) : c.present_value}</td>
+      <td>${c.active_priority ? "@ " + c.active_priority : "relinquished"}</td></tr>`).join("") + `</tbody></table>` +
+    `<table style="margin-top:6px"><thead><tr><th>Writes to controller</th><th>Object</th><th class="num">Value</th><th>Status</th></tr></thead><tbody>` +
+    ctl.points.map((p) => `<tr><td>${p.object_name || p.name}</td><td>${p.object || "-"}</td>
+      <td class="num">${typeof p.last_value === "number" ? fmt(p.last_value, 3) : (p.last_value ?? "-")}</td>
+      <td class="${p.ok === false ? "err" : ""}">${p.ok === false ? escapeHtml(p.last_error || "failing") : p.ok ? `ok (${p.writes})` : "waiting"}</td></tr>`).join("") +
+    `</tbody></table>`;
+  if (!faultsBuilt) buildFaults(st); else syncFaults(st);
+  if (!paramsBuilt) buildParams(st);
+  if (!scenariosLoaded) loadScenarios();
+}
+
+function escapeHtml(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+function buildFaults(st) {
+  const groups = {};
+  for (const f of st.faults) (groups[f.group] ||= []).push(f);
+  $("faults").innerHTML = Object.entries(groups).map(([g, fs]) => `<div class="muted" style="margin-top:4px">${g}</div>` +
+    fs.map((f) => `<div class="row-form"><label class="chk"><input type="checkbox" data-fault="${f.name}"> ${escapeHtml(f.label)}</label>` +
+      (f.kind === "number" ? ` <input type="number" data-fault-value="${f.name}" value="${f.value ?? 1}" min="1" step="1" style="width:60px">` : "") + `</div>`).join("")).join("");
+  for (const cb of $("faults").querySelectorAll("input[type=checkbox]")) {
+    cb.addEventListener("change", async () => {
+      const v = $("faults").querySelector(`[data-fault-value="${cb.dataset.fault}"]`);
+      await post("/api/fault", { name: cb.dataset.fault, active: cb.checked, value: v ? v.value : null });
+    });
+  }
+  faultsBuilt = true;
+  syncFaults(st);
+}
+function syncFaults(st) {
+  for (const f of st.faults) {
+    const cb = $("faults").querySelector(`[data-fault="${f.name}"]`);
+    if (cb && document.activeElement !== cb) cb.checked = f.active;
+  }
+}
+
+function buildParams(st) {
+  $("params").innerHTML = st.param_info.map((p) => `<div class="row-form"><span style="flex:1">${escapeHtml(p.label)}</span>
+    <input type="number" data-param="${p.name}" value="${p.value}" step="any" ${p.minimum != null ? `min="${p.minimum}"` : ""} ${p.maximum != null ? `max="${p.maximum}"` : ""}>
+    <span class="muted" style="width:28px">${p.units}</span></div>`).join("") +
+    `<div class="muted" style="font-size:12px">Changes apply now and last until the next Reset.</div>`;
+  for (const inp of $("params").querySelectorAll("input")) inp.addEventListener("change", () => post("/api/param", { name: inp.dataset.param, value: inp.value }));
+  paramsBuilt = true;
+}
+
+async function loadScenarios() {
+  const r = await (await fetch("/api/scenarios" + q())).json();
+  $("scenarioSel").innerHTML = r.scenarios.map((s) => `<option value="${s.file}" ${s.file === r.current ? "selected" : ""}>${escapeHtml(s.title)}</option>`).join("");
+  const desc = () => { const s = r.scenarios.find((x) => x.file === $("scenarioSel").value); $("scenarioDesc").textContent = s ? s.description : ""; };
+  $("scenarioSel").onchange = desc; desc();
+  scenariosLoaded = true;
+}
+
+async function pollScores() {
+  const sp = $("scoreSp").value;
+  let r;
+  try { r = await (await fetch("/api/scores" + q(sp ? { sp } : {}))).json(); } catch (e) { return; }
+  $("markLabel").textContent = `since ${r.mark} at ${r.mark_t.toFixed(1)} s`;
+  const sc = r.scores;
+  if (!sc) { $("scores").innerHTML = `<div>Setpoint</div><div>${r.setpoint == null ? "write LOOP_SP or enter one below" : fmt(r.setpoint, 2) + " in."}</div>`; return; }
+  const rows = [
+    ["Setpoint", fmt(r.setpoint, 2) + " in."], ["Rise time (90 %)", sc.rise_s == null ? "not reached" : fmt(sc.rise_s, 1) + " s"],
+    ["Overshoot", sc.overshoot_pct == null ? "-" : fmt(sc.overshoot_pct, 1) + " %"], ["Settling (±5 %)", sc.settle_s == null ? "not settled" : fmt(sc.settle_s, 1) + " s"],
+    ["IAE", fmt(sc.iae, 1) + " in.·s"], ["Oscillation period", sc.period_s == null ? "none" : fmt(sc.period_s, 1) + " s"],
+    ["Peak static", fmt(r.peak_pv, 2) + " in."], ["Peak discharge", fmt(r.peak_discharge, 2) + " in."],
+    ["Command interval", r.cmd_interval_s == null ? "-" : fmt(r.cmd_interval_s, 2) + " s"],
+  ];
+  $("scores").innerHTML = rows.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join("");
+}
+
+async function loadRuns() {
+  const r = await (await fetch("/api/runs" + q())).json();
+  runs = r.runs;
+  const cur = $("overlaySel").value;
+  $("overlaySel").innerHTML = `<option value="">none</option>` + runs.map((x) => `<option ${x.name === cur ? "selected" : ""}>${escapeHtml(x.name)}</option>`).join("");
+  $("runsList").innerHTML = runs.map((x) => {
+    const s = x.scores && x.scores.scores;
+    return `<div>${escapeHtml(x.name)}: ` + (s ? `overshoot ${fmt(s.overshoot_pct, 1)} %, settle ${s.settle_s == null ? "-" : fmt(s.settle_s, 0) + " s"}, IAE ${fmt(s.iae, 0)}` : "no scores") + `</div>`;
+  }).join("");
+  draw();
+}
+
+// ----- controls -------------------------------------------------------------------------
+for (const b of $("winSeg").querySelectorAll("button")) b.addEventListener("click", () => {
+  windowS = Number(b.dataset.win);
+  for (const o of $("winSeg").querySelectorAll("button")) o.setAttribute("aria-pressed", o === b ? "true" : "false");
+  draw();
+});
+$("showTrue").addEventListener("change", draw);
+$("showMark").addEventListener("change", draw);
+$("overlaySel").addEventListener("change", draw);
+$("pauseBtn").addEventListener("click", () => post("/api/pause", { paused: !(state && state.host.paused) }).then(pollState));
+$("csvLink").href = "/api/trend.csv" + q();
+$("markBtn").addEventListener("click", () => post("/api/mark", { label: "manual mark" }).then(pollScores));
+$("saveRun").addEventListener("click", async () => { await post("/api/runs", { name: $("runName").value }); $("runName").value = ""; loadRuns(); });
+$("clearRuns").addEventListener("click", async () => { await post("/api/runs/clear", {}); loadRuns(); });
+$("resetBtn").addEventListener("click", async () => { await post("/api/reset", { scenario: $("scenarioSel").value }); samples = []; seq = 0; faultsBuilt = paramsBuilt = false; pollState(); });
+$("demandBtn").addEventListener("click", () => post("/api/action", { name: "set_demand", value: Number($("demand").value) }));
+$("minBtn").addEventListener("click", () => post("/api/action", { name: "boxes_to_min", value: true }));
+$("backBtn").addEventListener("click", () => post("/api/action", { name: "boxes_to_min", value: false }));
+$("hsResetBtn").addEventListener("click", () => post("/api/action", { name: "hs_reset" }));
+window.addEventListener("resize", draw);
+
+pollState(); loadRuns(); pollTrend(); pollScores();
+setInterval(pollTrend, 250);
+setInterval(pollState, 1000);
+setInterval(pollScores, 2000);
+</script>
+</body>
+</html>
