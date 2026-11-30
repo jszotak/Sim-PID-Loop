@@ -1,0 +1,97 @@
+# ===========================================================================
+#  Template: PID-SIM device for the duct static scenarios (scenario 1 and
+#  its variants). Every scenario that controls duct static with a supply fan
+#  uses these points, so the controller program does not change between them.
+#
+#  Points list:
+#    controller -> simulator : fan start/stop         (simulator BO-1 SF_SS)
+#    controller -> simulator : fan speed command      (simulator AO-1 SF_SPD_CMD, 0-100 %)
+#    controller -> simulator : loop setpoint          (simulator AV-1 LOOP_SP, optional, for the trend)
+#    simulator -> controller : duct static            (object duct_static, Out_Of_Service AI, 0-5 in. w.c.)
+#    simulator -> controller : fan status             (object sf_status, Out_Of_Service BI)
+#    simulator -> controller : high static switch     (object hi_static, Out_Of_Service BI, closed = normal)
+#
+#  Change orders: add / remove entries under commands, monitor and
+#  controller.writes. Signals and inputs are listed at the bottom.
+# ===========================================================================
+
+model_name: PID Loop Tuning Simulator
+description: Supply fan and duct static process for PID tuning
+
+# --- Objects the controller writes (network output microblocks) -------------
+commands:
+  - object: binary-output,1
+    name: SF_SS
+    input: sf_ss
+    description: Supply fan start/stop
+    active_text: Start
+    inactive_text: Stop
+    relinquish_default: false
+  - object: analog-output,1
+    name: SF_SPD_CMD
+    input: sf_spd_cmd
+    description: Supply fan speed command (PID output)
+    units: percent
+    relinquish_default: 0.0
+    min: 0
+    max: 100
+    cov_increment: 0.1
+  - object: analog-value,1
+    name: LOOP_SP
+    input: loop_sp
+    description: Duct static setpoint, written by the controller for the trend (-1 = not used)
+    units: inchesOfWater
+    relinquish_default: -1.0
+    cov_increment: 0.01
+
+# --- Values the simulator writes into the controller -------------------------
+#  object_name: found by reading the controller's object list (or Who-Has)
+#  The inputs must be Out_Of_Service.
+controller:
+  min_interval: 0.25                  # s between writes of one point
+  tick_s: 0.1                         # write loop period
+  writes:
+    - name: Duct static
+      signal: duct_static
+      object_name: duct_static
+      demo_object: analog-input,1
+      deadband: 0.005                 # in. w.c.
+      heartbeat: 5
+    - name: Fan status
+      signal: sf_status
+      object_name: sf_status
+      demo_object: binary-input,1
+      heartbeat: 10
+    - name: High static switch
+      signal: hi_static
+      object_name: hi_static
+      demo_object: binary-input,2
+      heartbeat: 10
+
+# --- Read-only troubleshooting points on the simulator ------------------------
+monitor:
+  - { object: "analog-input,1",   name: DUCT_STATIC,      signal: duct_static, cov_increment: 0.005 }   # Mode B: read it with a network input
+  - { object: "analog-value,101", name: STATIC_ACTUAL,    signal: duct_static_actual, cov_increment: 0.005 }
+  - { object: "analog-value,102", name: DISCHARGE_STATIC, signal: discharge_static }
+  - { object: "analog-value,103", name: FAN_SPEED,        signal: sf_speed }
+  - { object: "analog-value,104", name: FAN_CFM,          signal: sf_cfm, cov_increment: 50 }
+  - { object: "analog-value,105", name: VAV_DEMAND_CFM,   signal: vav_demand_cfm, cov_increment: 50 }
+  - { object: "analog-value,106", name: BOXES_SATISFIED,  signal: boxes_satisfied, cov_increment: 1 }
+  - { object: "analog-value,107", name: BOXES_STARVED,    signal: boxes_starved, cov_increment: 1 }
+  - { object: "analog-value,108", name: PROCESS_GAIN,     signal: process_gain, cov_increment: 0.001 }
+  - { object: "binary-value,101", name: FAN_STATUS,       signal: sf_status, active_text: Running, inactive_text: Off }
+  - { object: "binary-value,102", name: HIGH_STATIC_OK,   signal: hi_static, active_text: Normal, inactive_text: Tripped }
+
+# --- --demo: the mock controller's PID ---------------------------------------
+demo:
+  setpoint: 1.5
+  kp: 60
+  ti_s: 30
+  td_s: 0
+  interval_s: 1.0
+
+# ---------------------------------------------------------------------------
+#  Signals (ahu_startup_static):
+#    duct_static duct_static_actual discharge_static sf_status hi_static sf_speed
+#    sf_cfm vav_demand_cfm boxes_satisfied boxes_starved process_gain
+#  Inputs:  sf_ss  sf_spd_cmd  loop_sp

@@ -1,0 +1,30 @@
+# ===========================================================================
+#  PID tuning bench host. One bench per host (each bench has its own network).
+#
+#    <host IP>:47808  router, device 4090000   (IP network = ip_network)
+#      └── virtual network 5090
+#            └── PID-SIM-1  device 4090001  MAC 1  -> 5090:1
+# ===========================================================================
+
+host:
+  name: PID-BENCH-1
+  device_instance: 4090000            # the router's own device instance
+  address: 192.168.1.60/24            # this machine's IP on the bench network
+  ip_network: 1                       # BACnet network number of the bench IP network:
+                                      #   MUST match the number the controller / WebCTRL uses
+  virtual_network: 5090               # MUST be unique in the BACnet internetwork
+  location: PID Training Bench
+  speed: 1.0                          # real time; only --demo may run faster
+
+web:
+  port: 8080
+
+instances:
+  - name: PID-SIM-1
+    template: templates/pid_sim_static.yaml
+    scenario: scenarios/ahu_startup_static.yaml
+    device_instance: 4090001
+    mac: 1
+    controller:
+      device_instance: 240001         # <-- the bench controller's device ID
+      # address: 192.168.1.20         # optional: skip Who-Is

@@ -11,8 +11,8 @@ Design plan: [PID Loop Tuning Simulator: Design Plan](https://claude.ai/artifact
 | Phase | What | State |
 |---|---|---|
 | 1 | Physics, no BACnet: drive, fan, duct, VAV boxes, transmitter, scenario 1, mock PID, offline runner, tests | **done** |
-| 2 | BACnet device (router + `PID-SIM-1`), copied from `building_simulator` @ `5dae180` | next |
-| 3 | Web page: live trend, box strip, scenario controls | |
+| 2 | BACnet device (router + `PID-SIM-1`), layer copied from `building_simulator` @ `5dae180` | **done** |
+| 3 | Web page: live trend, box strip, scenario controls | next |
 | 4 | Bench test on the ALC controller | |
 | 5 | Tuning scores on the page, disturbances, scenario variants | |
 | 6 | Ductwork layout (sizes, lengths, fittings), more loop types | later |
@@ -46,7 +46,52 @@ Measured with the default configuration (`configs/scenarios/ahu_startup_static.y
 The physics runs on a fixed 50 ms step whatever rate the controller's PID
 executes at; choosing the PID interval is part of the training.
 
-## Trying it without a controller
+## Running the bench
+
+```bash
+pip install -r requirements.txt
+python -m pidsim configs/bench-1.yaml                 # real controller, real time
+python -m pidsim configs/bench-1.yaml --demo --speed 5   # no network: mock controller runs a PID
+```
+
+`configs/bench-1.yaml` (one bench per host):
+
+```
+ Bench network (BACnet/IP, ip_network)
+ ├── bench controller 240001          duct_static (AI, Out_Of_Service)  sf_status (BI, OOS)  hi_static (BI, OOS)
+ └── PID-BENCH-1  <host IP>:47808    router, device 4090000
+      └── virtual network 5090
+           └── PID-SIM-1  device 4090001  address 5090:1
+```
+
+Set `host.address` to the PC's IP, `host.ip_network` to the network number
+WebCTRL uses for the bench IP network, and `controller.device_instance` to the
+bench controller. Overrides: `--address 192.168.1.60/24`,
+`--controller PID-SIM-1=240001`, `--scenario PID-SIM-1=configs/scenarios/...`.
+
+### Points on PID-SIM-1 (`configs/templates/pid_sim_static.yaml`)
+
+| Direction | Object | Name | Notes |
+|---|---|---|---|
+| controller → sim | `BO-1` | `SF_SS` | Start/Stop, commandable, relinquish default Stop. The fan runs only while it is Start |
+| controller → sim | `AO-1` | `SF_SPD_CMD` | 0-100 %, commandable, relinquish default 0 %. Values outside 0-100 are refused |
+| controller → sim | `AV-1` | `LOOP_SP` | Optional: write the static setpoint here for the trend and scores (-1 = not used) |
+| sim → controller | object named `duct_static` | Duct static | 0-5 in. w.c. Deadband 0.005 in., at most every 0.25 s, heartbeat 5 s. **Out_Of_Service** |
+| sim → controller | object named `sf_status` | Fan status | BI, current-switch style. **Out_Of_Service** |
+| sim → controller | object named `hi_static` | High static switch | BI, closed (active) = normal. **Out_Of_Service** |
+| read-only | `AI-1` `DUCT_STATIC` | | Mode B: read the static with a network input instead |
+| read-only | `AV-101…108`, `BV-101…102` | | True static, discharge static, fan speed, cfm, VAV demand, boxes satisfied / starved, process gain, fan status, high static |
+
+Objects in the controller are found by name, exactly as in `building_simulator`:
+the object list is read once, Who-Has is the fallback, and a missing name is
+retried every 10 s.
+
+**Timing.** The physics steps in fixed 50 ms steps from the wall clock, no
+matter when the controller's PID executes (1 s at the fastest on the ALC
+side) or when its writes arrive. With a real controller the host refuses
+`--speed`; only `--demo` runs faster than real time.
+
+## Trying it without a controller or BACnet
 
 ```bash
 pip install -r requirements.txt
@@ -76,7 +121,13 @@ pidsim/
   scenarios/               base (fixed step, timeline), ahu_startup_static, registry + YAML loader
   schedule.py              VAV schedule CSV
   mockpid.py               PID standing in for the controller (offline runs, tests, demo)
+  bacnet_io.py             router, devices, name lookup, controller writes (from building_simulator)
+  config.py                host config + templates (from building_simulator, trimmed)
+  mockalc.py               mock controller with a PID block for --demo (from building_simulator, trimmed)
+  runner.py                host: python -m pidsim configs/bench-1.yaml
   metrics.py               rise, overshoot, settling, IAE, oscillation period
+configs/bench-1.yaml       bench host: router, network numbers, PID-SIM-1
+configs/templates/         device points lists
 configs/scenarios/         one YAML per scenario
 configs/vav_schedule.csv
 tools/run_offline.py
