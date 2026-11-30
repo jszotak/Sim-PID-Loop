@@ -12,8 +12,8 @@ Design plan: [PID Loop Tuning Simulator: Design Plan](https://claude.ai/artifact
 |---|---|---|
 | 1 | Physics, no BACnet: drive, fan, duct, VAV boxes, transmitter, scenario 1, mock PID, offline runner, tests | **done** |
 | 2 | BACnet device (router + `PID-SIM-1`), layer copied from `building_simulator` @ `5dae180` | **done** |
-| 3 | Web page: live trend, box strip, scenario controls | next |
-| 4 | Bench test on the ALC controller | |
+| 3 | Web page: live trend, box strip, tuning scores, scenario and instructor controls | **done** |
+| 4 | Bench test on the ALC controller | next |
 | 5 | Tuning scores on the page, disturbances, scenario variants | |
 | 6 | Ductwork layout (sizes, lengths, fittings), more loop types | later |
 
@@ -91,6 +91,32 @@ matter when the controller's PID executes (1 s at the fastest on the ALC
 side) or when its writes arrive. With a real controller the host refuses
 `--speed`; only `--demo` runs faster than real time.
 
+## Web page
+
+`http://<host>:8080` (port from `web.port` or `--web-port`).
+
+- **Live trend**, 5 samples/s, 2 / 5 / 15 / 30 min windows. Three panels on a
+  shared time axis: duct static with setpoint (and true static, optional);
+  speed command with actual fan speed, and a tick each time a speed command
+  arrives from the controller (so the PID interval is visible); supply airflow
+  against VAV demand. Hover for every value at that instant. High static trips
+  are shaded.
+- **Tuning scores** since the latest mark: rise time, overshoot, settling
+  (±5 %), IAE, oscillation period, peak static and discharge, and the measured
+  command interval. A reset, a setpoint change (LOOP_SP), a disturbance or a
+  fault moves the mark; *Mark now* does it by hand. Score against LOOP_SP or a
+  setpoint typed on the page.
+- **Saved runs:** *Save run* keeps the run since the mark; pick it under
+  *Overlay* to draw it over the live trend, aligned at the mark (before / after a
+  tuning change). Saved runs survive a Reset.
+- **VAV boxes** in duct order: damper position, airflow vs setpoint, inlet
+  static, and state (opening, throttling, starved).
+- **Instructor:** scenario picker + Reset, Pause, VAV demand, boxes to minimum,
+  high static reset, faults, process settings (drive ramps, transmitter
+  damping and noise, duct volume, box deadband), the BACnet objects with their
+  priority arrays, the writes to the controller, and the event log.
+- **Download CSV** of the trend buffer (last 30 min).
+
 ## Trying it without a controller or BACnet
 
 ```bash
@@ -125,6 +151,8 @@ pidsim/
   config.py                host config + templates (from building_simulator, trimmed)
   mockalc.py               mock controller with a PID block for --demo (from building_simulator, trimmed)
   runner.py                host: python -m pidsim configs/bench-1.yaml
+  trend.py                 trend buffer, marks, scores, saved runs, CSV
+  web.py, static/index.html  the bench page
   metrics.py               rise, overshoot, settling, IAE, oscillation period
 configs/bench-1.yaml       bench host: router, network numbers, PID-SIM-1
 configs/templates/         device points lists

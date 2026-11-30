@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import re
 import time
 from collections import deque
 from typing import Any, Dict, List, Optional
@@ -32,6 +33,7 @@ from . import bacnet_io
 from .config import load_host_config
 from .mockpid import MockPid
 from .scenarios import load_scenario
+from .trend import Trend
 
 log = logging.getLogger("pidsim")
 
@@ -56,6 +58,7 @@ class UnitSim:
         self._watch: Dict[str, Any] = {}
         self._seen_events = 0
         self.last_cmd_write: Optional[float] = None      # monotonic time of the last speed command write
+        self.trend = Trend()
 
     def event(self, text: str) -> None:
         self.events.appendleft({"t": time.strftime("%H:%M:%S"), "sim": round(self.model.sim_time, 1), "text": text})
@@ -71,24 +74,27 @@ class UnitSim:
         self.model = load_scenario(self.scenario_path, seed=self.cfg.get("seed"))
         self.link.model = self.model
         self._seen_events = 0
+        self.trend.clear()
         self.event(f"scenario reset: {getattr(self.model, 'title', self.model.TYPE)}")
 
     def step(self, dt: float) -> None:
         bacnet_io.read_commands(self.model, self.commands, self.params)
         for cp in self.commands:
             if cp.input == self.model.OUTPUT:
-                stamp = getattr(cp.obj, "_last_write", None)
-                if stamp:
+                stamp = getattr(cp.obj, "_last_write", 0.0)
+                if stamp and stamp != self.last_cmd_write:
                     self.last_cmd_write = stamp
+                    self.trend.command_arrived()
         if dt > 0:
             self.model.step(dt)
+            self.trend.record(self.model)
         bacnet_io.update_monitors(self.model, self.monitors)
         self._log_changes()
 
     def _log_changes(self) -> None:
         m = self.model
         for line in m.events[self._seen_events:]:
-            self.event(line.split("  ", 1)[-1].strip())
+            self.event(re.sub(r"^\s*[\d.]+ s\s+", "", line))
         self._seen_events = len(m.events)
         watched = {f"input {d.name}": m.inputs[d.name] for d in m.INPUTS if d.kind == "binary"}
         watched.update({d.name: m.signals[d.name] for d in m.SIGNALS if d.kind == "binary"})
@@ -113,6 +119,9 @@ class UnitSim:
             "signals": m.signals,
             "inputs": m.inputs,
             "params": m.p,
+            "param_info": [{"name": k, "label": i.label, "group": i.group, "units": i.units, "minimum": i.minimum,
+                            "maximum": i.maximum, "value": v} for k, i, v in m.param_items()],
+            "conditions": m.CONDITIONS,
             "faults": [{"name": f.name, "label": f.label, "group": f.group, "kind": f.kind,
                         "active": m.faults[f.name].active, "value": m.faults[f.name].value} for f in m.FAULTS],
             "actions": m.ACTIONS,
@@ -123,6 +132,8 @@ class UnitSim:
                          "value": m.signals[p.signal]} for p in self.monitors],
             "controller": self.link.snapshot(),
             "events": list(self.events)[:50],
+            "scenario_path": self.scenario_path,
+            "mark": {"t": self.trend.mark_t, "label": self.trend.mark_label},
         }
 
 
@@ -254,11 +265,16 @@ def apply_overrides(cfg: Dict[str, Any], args: argparse.Namespace) -> Dict[str, 
 
 
 async def amain(args: argparse.Namespace) -> None:
+    from .web import start_web
+
     cfg = apply_overrides(load_host_config(args.config), args)
     host = Host(cfg, demo=args.demo)
-    log.info("%s: router device %s on %s, IP network %s -> virtual network %s; %d instance(s)",
+    web_cfg = cfg.get("web", {}) or {}
+    port = int(web_cfg.get("port", 8080))
+    await start_web(host, web_cfg.get("host", "0.0.0.0"), port)
+    log.info("%s: router device %s on %s, IP network %s -> virtual network %s; %d instance(s); web :%d",
              host.name, cfg["host"]["device_instance"], "demo network" if args.demo else cfg["host"]["address"],
-             host.ip_network, host.virtual_network, len(host.units))
+             host.ip_network, host.virtual_network, len(host.units), port)
     for u in host.units:
         u.event(f"started as device {u.cfg['device_instance']} at {u.address}, scenario "
                 f"'{getattr(u.model, 'title', u.model.TYPE)}'; writing to controller {u.link.device_instance}")
