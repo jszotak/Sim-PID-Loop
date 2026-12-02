@@ -78,6 +78,14 @@ Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 
 - Design plan and screenshots copied into `docs/`.
 - 33 tests.
 
+### Scenario 2 and selectable scenarios (2 Dec 2026)
+
+- Design `docs/HW_CONVERTER_DESIGN.md`, answers: setpoint 140 °F (215 °F was an extreme overshoot on the original job), first 18 % dead in the valve, 75 s electric actuator, 200 °F high limit, rest of the defaults accepted.
+- One application, scenarios selectable on the page. Each scenario describes its own trend panels, tiles and table; a scenario YAML names its points template and Reset swaps PID-SIM-1's objects and controller writes.
+- Physics: steam valve calibrated so a steady 28 % gives 215 °F at half load; converter shell pressure solved each step; plug-flow loop (1,500 gal, 7.5 min around); self-regulating building.
+- Measured: fast gain about 4 °F/%; steady 14-50 °F/% by load. Kp 1 / Ti 60 holds ±1 °F; a normal steam-valve tuning (Kp 5) slams the valve; very low gain wanders.
+- `tools/run_offline.py` works for any scenario (`--out-min` added).
+
 ---
 
 ## 3. Key decisions and why
@@ -112,7 +120,7 @@ Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact 
 ## 4. What is still open
 
 1. **Phase 4: bench test on the real ALC controller.** Per bench PC: `--address`, `--ip-network` (the number WebCTRL uses for that bench's IP network) and `--controller` (placeholder 240001). The controller program has `duct_static_1`, `sf_status_1`, `hi_static_1` as Out_Of_Service inputs. Measure the round trip and adjust write rates.
-2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 chosen: HW converter with an oversized steam valve.** Design doc `docs/HW_CONVERTER_DESIGN.md`: first answers in (HWS setpoint 140 °F, 18 % dead band in the valve, 75 s electric actuator, 200 °F high limit); remaining questions open (section 9).
+2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller, then choose scenario 3.
 3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (now 150 s stroke). Overshoot there comes mainly from integral windup.
 4. **Ductwork layout, duct sizes and a real VAV schedule** to replace the CSV pressure drops.
 5. **Variants of scenario 1** (oversized fan, sensor position, ramp times, noisy sensor, box distribution).

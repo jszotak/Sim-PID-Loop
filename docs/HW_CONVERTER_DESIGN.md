@@ -1,6 +1,6 @@
 # Scenario 2: HW converter with an oversized steam valve (design)
 
-2 Dec 2026 · Second draft, no code yet. Answers so far (setpoint 140 °F, valve dead band,
+2 Dec 2026 · Built (see **As built** at the end for measured numbers). Answers so far (setpoint 140 °F, valve dead band,
 75 s actuator, 200 °F high limit, one application) are in section 9, with the questions
 still open. Numbers
 marked *(A)* are assumptions. Gains in section 3 are estimates from a steady-state
@@ -24,8 +24,9 @@ selected on the page (section 4).
 
 What the trainee should experience:
 
-- **Very high gain in the live band.** At 140 °F, about 8 to 28 °F per 1 % of output,
-  depending on load. That is roughly 8× a right-sized valve.
+- **Very high gain in the live band.** Right away, about 4 °F per 1 % of output, about
+  15× a right-sized valve. Once the return water comes back around (10-20 min), 14 to
+  50 °F per 1 %, depending on load (measured; see As built).
 - **Windup through the dead band.** When HWS overshoots, the output falls below 18 % and
   nothing happens. The integral then has to climb back through 18 % of "nothing" before
   steam flows again. By then the output is past the point it needed, so HWS overshoots
@@ -85,7 +86,8 @@ keeps working across scenarios.
    - Each step solves for the shell pressure where the steam flow through the valve
      equals the steam condensed on the tubes.
    - Heat to the water: Q = ε · ṁcp · (T_sat − HWR), with ε = 1 − e^(−NTU).
-   - UA about 60,000 Btu/h·°F (NTU about 0.6 at 200 gpm) *(A)*. That is a converter
+   - UA 80,000 Btu/h·°F *(A)* (as built; the draft said about 60,000, which can't
+     reach 215 °F at half load). That is a converter
      rated for higher-temperature water, applied on a 140 °F system. It has room to
      drive HWS past 215 °F at 50 % load.
    - At a 140 °F setpoint the shell runs below atmospheric pressure (in vacuum) most of
@@ -289,3 +291,68 @@ Numbers are the same as in the first draft.
     program.
 13. **Demo mode:** **Default:** the mock PID runs with an output low limit of 17 % so the
     demo shows a working tuning. Saved runs show the cycle without the limit.
+
+## As built (2 Dec 2026)
+
+### Code
+
+| Piece | Where |
+|---|---|
+| Physics | `pidsim/scenarios/hw_converter.py`; steam table, valve and actuator in `pidsim/physics/steam.py` |
+| Scenarios | `configs/scenarios/hw_converter_oversized.yaml`, `hw_converter_right_sized.yaml` |
+| Points | `configs/templates/pid_sim_hw_converter.yaml` |
+| Tests | `tests/test_hw_converter.py`; switching over BACnet in `tests/test_bacnet.py` |
+
+The page and trend are built from each scenario's own description (`page_spec()`,
+`tiles()`, `side_table()`, `TREND_FIELDS`). Reset to a scenario with another points
+template swaps PID-SIM-1's objects and the controller writes. The event log lists the
+change. Scenario 1's page, trend CSV columns and tests are unchanged.
+
+### Measured: steady state, oversized valve (15 psig steam, 200 gpm)
+
+| Building load | Command for 140 °F | Gain at 140 °F, steady | HWS at 28 % |
+|---|---|---|---|
+| 25 % | 19.4 % | 50 °F per 1 % | 232 °F |
+| 50 % | 20.6 % | 26 °F per 1 % | 215 °F (calibration) |
+| 100 % | 22.9 % | 14 °F per 1 % | 189 °F |
+
+- The valve curve flattens above about 24 %: the converter's heat transfer, not the
+  valve, starts to limit. At half load: 22 % gives 175 °F, 24 % gives 204 °F, 28 %
+  gives 215 °F, and full open gives 221 °F.
+- The setpoint is held only 1.4-5 % above the dead band. The draft estimated 2.5-9 %
+  and 8-28 °F per 1 %. Those estimates assumed valve flow proportional to lift and
+  ignored the shell pressure.
+- Two gains. The page shows both, and they explain most of what the trainee sees:
+  - **Gain now** (the converter alone, return water as it is): about 4 °F per 1 % in
+    the live band.
+  - **Gain, steady** (after the return water comes back around): the table above.
+- Right-sized valve, for comparison: about 0.27 °F per 1 % now, and 0.9-3.2 °F per 1 %
+  steady. Commands for 140 °F are 21 %, 40 % and 75 % at 25 %, 50 % and 100 % load.
+
+### Measured: closed loop (mock PID, 1 s interval, cold start at 100 °F, 50 % load)
+
+| Tuning | Result |
+|---|---|
+| Kp 1 %/°F, Ti 60 s | About 16 % overshoot (146 °F) on the cold start, then within ±1 °F |
+| Kp 1, Ti 60, output low limit 17 % | Much the same, slightly less overshoot. The low limit matters most with high gain |
+| Kp 5, Ti 60 (a right-sized-valve tuning) | Slams the valve 0 ↔ 100 %; HWS swings about 132-165 °F, period about 70 s |
+| Kp 5, Ti 60, output low limit 17 % | Still cycles, about 139-161 °F: the low limit alone doesn't fix too much gain |
+| Kp 0.1-0.2, Ti 120 | Slow, and wanders 127-150 °F as the output creeps through the dead band and the return water echo arrives |
+| Right-sized valve, Kp 5, Ti 60 | Capacity-limited warm-up (about 10 min to 140 °F), then within about ±1.5 °F |
+
+What this means for the lesson (a change from section 1):
+- A properly reduced gain (about 1 %/°F, roughly 5× less than the right-sized valve
+  needs) does control this valve at 50 % load.
+- The trouble comes from the tunings people normally use for a steam valve (slamming),
+  or from very low gain (wandering through the dead band).
+- So the lesson is less "tuning can't fix it" and more "it needs a very different
+  tuning, the output low limit helps, and it is still fragile". At 25 % load the steady
+  gain doubles.
+- The high limit (200 °F) trips with steam on and no flow (the HWS well never sees
+  it), not from these start-ups.
+
+### Demo mode
+
+The template's demo PID: Kp 1, Ti 60 s, 1 s interval, output low limit 17 %, setpoint
+140 °F. The demo controller starts the pump.
+

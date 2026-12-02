@@ -16,6 +16,17 @@ Design plan: [`docs/DESIGN_PLAN.md`](docs/DESIGN_PLAN.md) (reviewed 30 Nov 2026)
 | 4 | Bench test on the ALC controller | next |
 | 5 | Tuning scores on the page, disturbances, scenario variants | |
 | 6 | Ductwork layout (sizes, lengths, fittings), more loop types | later |
+| S2 | Scenario 2: HW converter with an oversized steam valve; scenarios selectable on the page | **done** (bench test next) |
+
+Scenarios are picked on the page (Scenario → Reset), one at a time. A scenario
+that needs other points (scenario 2) swaps PID-SIM-1's objects and the writes to
+the controller on Reset; the device instance and address stay the same.
+
+| Scenario file | What | Points template |
+|---|---|---|
+| `ahu_startup_static.yaml` | Scenario 1: supply fan start-up, duct static | `pid_sim_static.yaml` |
+| `hw_converter_oversized.yaml` | Scenario 2: HW converter, steam valve with an 18 % dead band, 140 °F setpoint | `pid_sim_hw_converter.yaml` |
+| `hw_converter_right_sized.yaml` | Scenario 2, right-sized valve (before / after, same program) | `pid_sim_hw_converter.yaml` |
 
 ## Scenario 1: AHU supply fan start-up and duct static
 
@@ -106,6 +117,24 @@ matter when the controller's PID executes (1 s at the fastest on the ALC
 side) or when its writes arrive. With a real controller the host refuses
 `--speed`; only `--demo` runs faster than real time.
 
+## Scenario 2: HW converter with an oversized steam valve
+
+Design and measured behaviour: [`docs/HW_CONVERTER_DESIGN.md`](docs/HW_CONVERTER_DESIGN.md).
+
+| Loop | Point | Range |
+|---|---|---|
+| PV | `hws_1` | HW supply temperature, °F (thermowell downstream of the converter) |
+| Output | `STM_VLV_CMD` (AO-1) | 0-100 %. Electric actuator, 75 s stroke. No steam below 18 % |
+| Start | `HWP_SS` (BO-1) | HW pump; interlock the valve with `hwp_status_1` |
+
+The controller also gets `hwr_1` (AI), `hwp_status_1` (BI) and `hws_hi_lim_1`
+(BI, closed = normal; 200 °F, manual reset, spring-closes the valve), all
+Out_Of_Service. Setpoint 140 °F. A steady 28 % would drive HWS to 215 °F at half
+load. The page shows two gains: **now** (about 4 °F per 1 % in the live band) and
+**steady**, once the return water comes back around (14-50 °F per 1 %, by load).
+
+![Scenario 2 in demo mode: Kp 1, Ti 60 s, output low limit 17 %](docs/hw-converter-page.png)
+
 ## Web page
 
 `http://<host>:8080` (port from `web.port` or `--web-port`).
@@ -148,6 +177,8 @@ python tools/run_offline.py configs/scenarios/ahu_startup_static.yaml --sp 1.5 -
 python tools/run_offline.py configs/scenarios/ahu_startup_static.yaml --kp 40 --ti 10 --no-anti-windup   # windup overshoot
 python tools/run_offline.py configs/scenarios/ahu_startup_static.yaml --kp 60 --ti 30 --interval 5      # slow PID interval hunts
 python tools/run_offline.py configs/scenarios/ahu_startup_static.yaml --hold 75 --csv run.csv          # open loop
+python tools/run_offline.py configs/scenarios/hw_converter_oversized.yaml --sp 140 --kp 1 --ti 60 --out-min 17   # holds 140 F
+python tools/run_offline.py configs/scenarios/hw_converter_oversized.yaml --sp 140 --kp 5 --ti 60                # slams the valve
 ```
 
 `--set PARAM=VALUE` overrides any scenario parameter, e.g. `--set accel_s=60`.
@@ -166,8 +197,9 @@ changing the boxes, fan or scenarios.
 ```
 pidsim/
   models/base.py           EquipmentModel (from building_simulator @ 5dae180, unchanged)
-  physics/                 drive, fan, duct_network, vav_box, sensor
-  scenarios/               base (fixed step, timeline), ahu_startup_static, registry + YAML loader
+  physics/                 drive, fan, duct_network, vav_box, sensor, steam (table, valve, actuator)
+  scenarios/               base (fixed step, timeline, page description), ahu_startup_static, hw_converter,
+                           registry + YAML loader
   schedule.py              VAV schedule CSV
   mockpid.py               PID standing in for the controller (offline runs, tests, demo)
   bacnet_io.py             router, devices, name lookup, controller writes (from building_simulator)
