@@ -99,6 +99,9 @@ Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 
 | Default sizes: 20,000 cfm, 12 boxes, 1.5 in. setpoint, 3.5 in. high static trip | Plan defaults; confirm these against your lab's intent. |
 | Built phase 1 to 3 on one branch without pull requests between phases | Your call to keep moving straight through. |
 | IP address required on the command line, not in the config | Benches are on their own subnets; one config file runs on every PC. |
+| Work on branch `claude/zealous-mayer-l1yucy` (2 Dec 2026) | Owner's choice for the new account. |
+| New processes: one scenario at a time on PID-SIM-1 (2 Dec 2026) | The instructor picks the scenario and resets; the controller program for that process is loaded for the exercise, rather than every loop running side by side. |
+| New processes follow the same approach: design doc with numbered review questions and defaults, answers, then build (2 Dec 2026) | Same method as phases 1 to 3 and building_simulator. |
 | Batch demand changes clear per-box hand setpoints | "All boxes to X" should mean all boxes; a hand setpoint is a one-off disturbance. |
 
 Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact on 2 Dec 2026).
@@ -108,7 +111,7 @@ Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact 
 ## 4. What is still open
 
 1. **Phase 4: bench test on the real ALC controller.** Per bench PC: `--address`, `--ip-network` (the number WebCTRL uses for that bench's IP network) and `--controller` (placeholder 240001). The controller program has `duct_static_1`, `sf_status_1`, `hi_static_1` as Out_Of_Service inputs. Measure the round trip and adjust write rates.
-2. **Next: model other processes for tuning practice** (design doc with review questions first): see `docs/DESIGN_PLAN.md` section 4 for the candidates.
+2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. **Waiting on the owner to choose which processes** (candidates in `docs/DESIGN_PLAN.md` section 4).
 3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (now 150 s stroke). Overshoot there comes mainly from integral windup.
 4. **Ductwork layout, duct sizes and a real VAV schedule** to replace the CSV pressure drops.
 5. **Variants of scenario 1** (oversized fan, sensor position, ramp times, noisy sensor, box distribution).
