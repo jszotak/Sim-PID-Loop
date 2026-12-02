@@ -102,6 +102,12 @@ Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 
 - Measured: Kp 0.2 / Ti 10 against the fast pump loop swings 180-466 gpm, DP 10.1-13.8 psi, pump 52-62 %; the same gains with fast open / slow close hold 295-387 gpm and DP within 0.3 psi.
 - `MockPid` got an output rate limit (a ramp after the PID); the page shows choice settings as drop-downs.
 
+### Scenario 5: building static pressure (2 Dec 2026)
+
+- Answers: relief fan on a VFD; the simulator runs the AHU and economizer (position and supply airflow go to the controller for the relief enable); ±0.02 in. wind at the roof port; rest accepted.
+- Building as one implicitly-solved pressure node: OA in, exhaust, relief fan (curve, backdraft damper: no air below about 25 % speed), envelope leakage (Q = C·|P|^0.65), wind at the reference port and a third of it at the envelope.
+- Measured: 0.002 in. per 1 % of relief speed (leaky), about 2x tight. Kp 1,000 / Ti 10 chatters the fan (430 % travel per minute) in the wind; Kp 200 / Ti 30 holds; 5 s transmitter damping cuts fan travel 3x.
+
 ---
 
 ## 3. Key decisions and why
@@ -136,7 +142,7 @@ Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact 
 ## 4. What is still open
 
 1. **Phase 4: bench test on the real ALC controller.** Per bench PC: `--address`, `--ip-network` (the number WebCTRL uses for that bench's IP network) and `--controller` (placeholder 240001). The controller program has `duct_static_1`, `sf_status_1`, `hi_static_1` as Out_Of_Service inputs. Measure the round trip and adjust write rates.
-2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller. **Scenario 3 built: mixed air temperature on the economizer dampers** (`docs/ECONOMIZER_MAT_DESIGN.md`, measured numbers in its As built section). Next: bench tests of scenarios 2 and 3 with trainee programs; remaining candidates A (building static), B (DAT on CHW valve). **Scenario 4 built: chiller minimum flow bypass** (`docs/MIN_FLOW_BYPASS_DESIGN.md`, measured numbers in its As built section). **Scenario 5 chosen: building static pressure on the relief fan (candidate A).** Design doc `docs/BUILDING_STATIC_DESIGN.md`, waiting on review answers (section 9).
+2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller. **Scenario 3 built: mixed air temperature on the economizer dampers** (`docs/ECONOMIZER_MAT_DESIGN.md`, measured numbers in its As built section). Next: bench tests of scenarios 2 and 3 with trainee programs; remaining candidates A (building static), B (DAT on CHW valve). **Scenario 4 built: chiller minimum flow bypass** (`docs/MIN_FLOW_BYPASS_DESIGN.md`, measured numbers in its As built section). **Scenario 5 built: building static pressure on the relief fan** (`docs/BUILDING_STATIC_DESIGN.md`). Remaining candidate: B (DAT on a CHW valve). Next: bench tests of scenarios 2-5 with trainee programs.
 3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (now 150 s stroke). Overshoot there comes mainly from integral windup.
 4. **Ductwork layout, duct sizes and a real VAV schedule** to replace the CSV pressure drops.
 5. **Variants of scenario 1** (oversized fan, sensor position, ramp times, noisy sensor, box distribution).

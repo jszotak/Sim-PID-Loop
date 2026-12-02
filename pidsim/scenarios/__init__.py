@@ -25,8 +25,9 @@ from .base import Scenario
 from .hw_converter import HwConverter
 from .economizer_mat import EconomizerMat
 from .min_flow_bypass import MinFlowBypass
+from .building_static import BuildingStatic
 
-REGISTRY = {cls.TYPE: cls for cls in (AhuStartupStatic, HwConverter, EconomizerMat, MinFlowBypass)}
+REGISTRY = {cls.TYPE: cls for cls in (AhuStartupStatic, HwConverter, EconomizerMat, MinFlowBypass, BuildingStatic)}
 
 
 def load_scenario(path: str | Path, seed: int | None = None, **param_overrides: Any) -> Scenario:
@@ -47,4 +48,4 @@ def load_scenario(path: str | Path, seed: int | None = None, **param_overrides: 
     return sc
 
 
-__all__ = ["REGISTRY", "Scenario", "load_scenario", "AhuStartupStatic", "HwConverter", "EconomizerMat", "MinFlowBypass"]
+__all__ = ["REGISTRY", "Scenario", "load_scenario", "AhuStartupStatic", "HwConverter", "EconomizerMat", "MinFlowBypass", "BuildingStatic"]

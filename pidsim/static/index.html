@@ -237,6 +237,24 @@ label.chk { display: inline-flex; gap: 5px; align-items: center; }
       <button id="dpSpBtn">Apply</button>
     </div>
     </div>
+    <div data-controls="building_static" hidden>
+    <div class="row-form">
+      <span>Economizer to</span>
+      <input type="number" id="econTo" min="0" max="100" step="10" value="100" style="width:60px"> <span class="muted">%</span>
+      <button id="econBtn">Go (90 s)</button>
+    </div>
+    <div class="row-form">
+      <span>Supply airflow</span>
+      <input type="number" id="saIn" min="0" max="15000" step="500" style="width:80px"> <span class="muted">cfm</span>
+      <button id="saBtn">Apply</button>
+    </div>
+    <div class="row-form">
+      <button id="doorsBtn">Lobby doors (15 s)</button>
+      <button id="exhOnBtn">Exhaust fans on</button>
+      <button id="exhOffBtn">Exhaust fans off</button>
+      <button id="bGustBtn">Gusty (2 min)</button>
+    </div>
+    </div>
     <div data-controls="hw_converter" hidden>
     <div class="row-form">
       <span>Building load</span>
@@ -545,6 +563,7 @@ async function pollState() {
   if (st.params.load_pct !== undefined && document.activeElement !== $("load")) $("load").value = st.params.load_pct;
   if (st.params.dp_sp_psi !== undefined && document.activeElement !== $("dpSp")) $("dpSp").value = st.params.dp_sp_psi;
   if (st.params.dp_sp_psi !== undefined && document.activeElement !== $("bLoad")) $("bLoad").value = Number(st.params.load_pct).toFixed(0);
+  if (st.params.sa_cfm !== undefined && document.activeElement !== $("saIn")) $("saIn").value = Number(st.params.sa_cfm).toFixed(0);
   if (st.params.oat_f !== undefined && document.activeElement !== $("oatIn")) $("oatIn").value = Number(st.params.oat_f).toFixed(1);
   if (st.params.rat_f !== undefined && document.activeElement !== $("ratIn")) $("ratIn").value = st.params.rat_f;
   $("tableSection").hidden = !st.table;
@@ -697,6 +716,12 @@ $("hsResetBtn").addEventListener("click", () => post("/api/action", { name: "hs_
 $("loadBtn").addEventListener("click", () => post("/api/action", { name: "set_load", value: Number($("load").value) }));
 $("dipBtn").addEventListener("click", () => post("/api/action", { name: "steam_dip", value: Number($("dipPsig").value) }));
 $("hlResetBtn").addEventListener("click", () => post("/api/action", { name: "hl_reset" }));
+$("econBtn").addEventListener("click", () => post("/api/action", { name: "econ_to", value: Number($("econTo").value) }));
+$("saBtn").addEventListener("click", () => post("/api/action", { name: "set_sa", value: Number($("saIn").value) }));
+$("doorsBtn").addEventListener("click", () => post("/api/action", { name: "doors", value: true }));
+$("exhOnBtn").addEventListener("click", () => post("/api/action", { name: "exhaust", value: true }));
+$("exhOffBtn").addEventListener("click", () => post("/api/action", { name: "exhaust", value: false }));
+$("bGustBtn").addEventListener("click", () => post("/api/action", { name: "gust_burst", value: true }));
 $("bLoadBtn").addEventListener("click", () => post("/api/action", { name: "load_ramp", value: { to: Number($("bLoad").value), s: Number($("bLoadS").value) } }));
 $("ahuBtn").addEventListener("click", () => post("/api/action", { name: "ahu_shutdown" }));
 $("recycleBtn").addEventListener("click", () => post("/api/action", { name: "clear_recycle" }));

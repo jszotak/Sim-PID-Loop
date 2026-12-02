@@ -1,6 +1,6 @@
 # Scenario 5: building static pressure on the relief fan (design)
 
-2 Dec 2026 · Draft for review, no code yet. Numbered review questions are in section 9.
+2 Dec 2026 · Built (see **As built** at the end for measured numbers). Numbered review questions are in section 9.
 Each has a proposed default. Numbers marked *(A)* are assumptions. Gains in section 3
 are estimates from a quick steady-state calculation. Phase 1 measures them.
 
@@ -204,7 +204,18 @@ For the page:
 - Several zones or floors; elevator shafts.
 - A return fan with a relief damper (question 1).
 
-## 9. Review questions (proposed defaults)
+## 9. Review questions
+
+### Answered (2 Dec 2026)
+
+1. **Arrangement:** relief fan on a VFD.
+5. **Economizer:** run by the simulator. The trainee gets its position (`econ_pos_1`) and
+   the supply airflow.
+6. **Wind:** ±0.02 in. at the reference port is about right.
+
+The rest were accepted as proposed.
+
+### Original questions (proposed defaults)
 
 1. **Arrangement:** a relief fan on a VFD, controlled on building static (default). The
    alternative is a return fan with a modulating relief damper on building static (and
@@ -238,3 +249,60 @@ For the page:
 10. **Demo mode:** a direct-acting mock PID with a low gain and a long integral, enabled
     above 40 % economizer, to show a working answer. **Default:** accept, tuning chosen
     in phase 1.
+
+## As built (2 Dec 2026)
+
+### Code
+
+| Piece | Where |
+|---|---|
+| Physics | `pidsim/scenarios/building_static.py` (implicit building pressure node, relief fan curve with backdraft damper, envelope leakage, wind at the roof port and the envelope) |
+| Points | `configs/templates/pid_sim_building_static.yaml` |
+| Scenarios | `bldg_economizer_opens.yaml`, `bldg_calm_day.yaml`, `bldg_tight_building.yaml`, `bldg_disturbances.yaml` |
+| Tests | `tests/test_building_static.py`; switching and the demo in `tests/test_bacnet.py` |
+
+### Changes from the draft
+
+- **The relief fan moves nothing below about 25 % speed.** It has to lift the return
+  plenum (0.1 in. below the building) to outdoors through its louver, and its backdraft
+  damper stays shut until it can. So the 20 % minimum speed is "running, no air", as on
+  real relief fans.
+- **The tight building's gain is about 2×, not 3×.** The fan curve flattens the
+  difference. Measured: 0.002 in. per 1 % (leaky) and 0.0036-0.0046 in. (tight).
+
+### Measured: steady state (setpoint 0.05 in.)
+
+| Building | Economizer | With the relief fan off | Relief speed for 0.05 in. | Gain per 1 % |
+|---|---|---|---|---|
+| Leaky | 20 % | +0.009 in. | none needed | — |
+| Leaky | 50 % | +0.073 in. | 27 % (883 cfm) | 0.0024 in. |
+| Leaky | 100 % | +0.255 in. | 73 % (5,880 cfm) | 0.0019 in. |
+| Tight | 50 % | +0.40 in. | 43 % | 0.0036 in. |
+| Tight | 100 % | +1.38 in. | 96 % | 0.0046 in. |
+
+### Measured: closed loop (mock PID, direct acting, 1 s interval)
+
+Leaky building on a windy day (±0.02 in.). The economizer opens 20 → 100 % at 3 min.
+Results are from the last 3 minutes of 12.
+
+| Tuning | Transmitter damping | Peak true static | True static: mean, spread (1 σ) | Fan command travel |
+|---|---|---|---|---|
+| Kp 1,000 %/in., Ti 10 s | 1 s | 0.11 in. | 0.047, 0.015 in. | 430 % per minute (chatter) |
+| Kp 200, Ti 30 s | 1 s | 0.135 | 0.050, 0.010 | 73 % per minute |
+| Kp 200, Ti 30 s | 5 s | 0.136 | 0.050, 0.008 | 24 % per minute |
+| Kp 50, Ti 60 s | 1 s | 0.16 | 0.124 (still catching up) | 19 % per minute |
+| Kp 1,000, Ti 10 s, **calm day** | 1 s | 0.07 | 0.049, 0.005 | 143 % per minute |
+
+- **Fan chatter makes the real pressure worse.** The aggressive tuning's true building
+  pressure wanders 0.015 in., against 0.010 for the moderate one. The fan pushes the
+  wind into the building.
+- **5 s of transmitter damping** cuts fan travel 3× and costs almost nothing in peak
+  pressure.
+- **Windup at minimum OA** (PID left enabled, no anti-windup): about 0.02 in. more peak
+  when the economizer opens.
+
+### Demo mode
+
+The template's demo PID: direct acting, Kp 200 %/in., Ti 30 s, 1 s interval, setpoint
+0.05 in. It keeps the relief fan running; at minimum speed the fan moves no air.
+

@@ -19,6 +19,7 @@ Design plan: [`docs/DESIGN_PLAN.md`](docs/DESIGN_PLAN.md) (reviewed 30 Nov 2026)
 | S2 | Scenario 2: HW converter with an oversized steam valve; scenarios selectable on the page | **done** (bench test next) |
 | S3 | Scenario 3: mixed air temperature on the economizer dampers | **done** (bench test next) |
 | S4 | Scenario 4: chiller minimum flow bypass valve | **done** (bench test next) |
+| S5 | Scenario 5: building static pressure on the relief fan | **done** (bench test next) |
 
 Scenarios are picked on the page (Scenario → Reset), one at a time. A scenario
 that needs other points (scenario 2) swaps PID-SIM-1's objects and the writes to
@@ -38,6 +39,10 @@ the controller on Reset; the device instance and address stay the same.
 | `bypass_slow_pump.yaml` | Scenario 4 with a slow pump DP loop | `pid_sim_bypass.yaml` |
 | `bypass_right_sized.yaml` | Scenario 4 with the bypass sized for minimum flow | `pid_sim_bypass.yaml` |
 | `bypass_start_up.yaml` | Scenario 4, plant start at 10 % load | `pid_sim_bypass.yaml` |
+| `bldg_economizer_opens.yaml` | Scenario 5: building static on the relief fan, economizer opens, windy | `pid_sim_building_static.yaml` |
+| `bldg_calm_day.yaml` | Scenario 5 on a calm day | `pid_sim_building_static.yaml` |
+| `bldg_tight_building.yaml` | Scenario 5, tight building | `pid_sim_building_static.yaml` |
+| `bldg_disturbances.yaml` | Scenario 5, doors, exhaust fans, VAV and gusts | `pid_sim_building_static.yaml` |
 
 ## Scenario 1: AHU supply fan start-up and duct static
 
@@ -185,6 +190,24 @@ loop yo-yos with the pump; fast open / slow close settles it.
 
 ![Scenario 4 in demo mode, fast pump loop](docs/bypass-page.png)
 
+## Scenario 5: building static pressure on the relief fan
+
+Design and measured behaviour: [`docs/BUILDING_STATIC_DESIGN.md`](docs/BUILDING_STATIC_DESIGN.md).
+
+| Loop | Point | Range |
+|---|---|---|
+| PV | `bldg_static_1` | Building static, in. w.c., ±0.25 in. transmitter, roof reference port |
+| Output | `RLF_SPD_CMD` (AO-1) | Relief fan speed 0-100 %, **direct acting**. 30 s ramp, 20 % minimum (moves no air below about 25 %) |
+| Start | `RLF_SS` (BO-1) | Relief fan |
+
+The controller also gets `rlf_status_1` (BI), `econ_pos_1` and `sa_cfm_1` (AI)
+for the relief enable; the AHU and its economizer run inside the simulator.
+Setpoint about 0.05 in. 1 % of relief speed moves the building about 0.002 in.;
+wind at the roof port wanders ±0.02 in. The lesson is filtering, low gain and
+long integral: an aggressive tuning turns wind into fan speed.
+
+![Scenario 5 in demo mode, economizer open, windy](docs/building-static-page.png)
+
 ## Web page
 
 `http://<host>:8080` (port from `web.port` or `--web-port`).
@@ -232,6 +255,7 @@ python tools/run_offline.py configs/scenarios/hw_converter_oversized.yaml --sp 1
 python tools/run_offline.py configs/scenarios/econ_cold_day.yaml --sp 55 --kp 5 --ti 60                          # direct acting (automatic)
 python tools/run_offline.py configs/scenarios/econ_cold_day.yaml --sp 55 --kp 20 --ti 30                         # hunts on a cold day
 python tools/run_offline.py configs/scenarios/bypass_fast_pump.yaml --sp 315 --kp 0.1 --ti 20 --minutes 15        # bypass loop
+python tools/run_offline.py configs/scenarios/bldg_economizer_opens.yaml --sp 0.05 --kp 200 --ti 30 --minutes 12  # building static
 ```
 
 `--set PARAM=VALUE` overrides any scenario parameter, e.g. `--set accel_s=60`.
@@ -252,7 +276,7 @@ pidsim/
   models/base.py           EquipmentModel (from building_simulator @ 5dae180, unchanged)
   physics/                 drive, fan, duct_network, vav_box, sensor, steam, actuator, temperature
   scenarios/               base (fixed step, timeline, page description), ahu_startup_static, hw_converter,
-                           economizer_mat, min_flow_bypass,
+                           economizer_mat, min_flow_bypass, building_static,
                            registry + YAML loader
   schedule.py              VAV schedule CSV
   mockpid.py               PID standing in for the controller (offline runs, tests, demo)

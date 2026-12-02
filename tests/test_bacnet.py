@@ -297,3 +297,22 @@ async def _bypass_switch():
         assert unit.model.signals["chw_flow_actual"] > 300.0          # opened fast; closing slowly toward 315
     finally:
         host.close()
+
+
+def test_switch_to_building_static_demo_holds_setpoint():
+    asyncio.run(_bldg_switch())
+
+
+async def _bldg_switch():
+    host = Host(bench_cfg(speed=10.0), demo=True)
+    unit = host.unit()
+    try:
+        unit.reload(str(ROOT / "configs" / "scenarios" / "bldg_disturbances.yaml"))
+        assert "RLF_SPD_CMD" in unit.app.objectName
+        assert [p.object_name for p in unit.link.points] == ["bldg_static_1", "rlf_status_1", "econ_pos_1", "sa_cfm_1"]
+        assert host.mocks[0].logics[0].pid.reverse is False
+        await run_host(host, 40.0, until=lambda: unit.model.sim_time > 230)
+        assert unit.model.signals["rlf_status"] is True
+        assert unit.model.signals["bldg_static_actual"] == pytest.approx(0.05, abs=0.04)
+    finally:
+        host.close()

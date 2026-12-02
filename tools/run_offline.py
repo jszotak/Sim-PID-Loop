@@ -54,7 +54,7 @@ def main() -> int:
                   anti_windup=not args.no_anti_windup, run_while_disabled=args.pid_before_status,
                   reverse=not getattr(sc, "DIRECT_ACTING", False))
     start = next(d.name for d in sc.INPUTS if d.kind == "binary")          # sf_ss / hwp_ss
-    status = {"sf_ss": "sf_status", "hwp_ss": "hwp_status"}[start]
+    status = {"sf_ss": "sf_status", "hwp_ss": "hwp_status", "plant_en": "chwp_status", "rlf_ss": "rlf_status"}[start]
     sc.set_input(start, True)
     sc.set_input("loop_sp", args.sp)
     extra = [f for f, _ in sc.TREND_FIELDS]
