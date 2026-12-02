@@ -4,14 +4,23 @@
 #    <host IP>:47808  router, device 4090000   (IP network = ip_network)
 #      └── virtual network 5090
 #            └── PID-SIM-1  device 4090001  MAC 1  -> 5090:1
+#
+#  The same file runs on every bench PC. Each PC is on its own subnet, so its
+#  IP address is given on the command line, not here:
+#
+#    python -m pidsim configs/bench-1.yaml --address 192.168.10.60/24
+#
+#  --ip-network and --controller override ip_network and the controller's
+#  device instance for a bench that differs from the values below.
 # ===========================================================================
 
 host:
   name: PID-BENCH-1
   device_instance: 4090000            # the router's own device instance
-  address: 192.168.1.60/24            # this machine's IP on the bench network
+  # address: comes from --address (required unless --demo)
   ip_network: 1                       # BACnet network number of the bench IP network:
                                       #   MUST match the number the controller / WebCTRL uses
+                                      #   (or give --ip-network)
   virtual_network: 5090               # MUST be unique in the BACnet internetwork
   location: PID Training Bench
   speed: 1.0                          # real time; only --demo may run faster
@@ -25,6 +34,8 @@ instances:
     scenario: scenarios/ahu_startup_static.yaml
     device_instance: 4090001
     mac: 1
+    vars:
+      n: 1                            # controller point names: duct_static_1, sf_status_1, hi_static_1
     controller:
-      device_instance: 240001         # <-- the bench controller's device ID
+      device_instance: 240001         # <-- the bench controller's device ID (or give --controller)
       # address: 192.168.1.20         # optional: skip Who-Is

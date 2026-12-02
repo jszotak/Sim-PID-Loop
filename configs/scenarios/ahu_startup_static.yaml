@@ -38,4 +38,6 @@ timeline: []
   # examples:
   # - { at: 600, set_demand: 50 }        # occupancy step
   # - { at: 900, boxes_to_min: true }
+  # - { at: 1000, box_sp: "VAV-12=600" }   # one box's airflow setpoint by hand
+  # - { at: 1100, box_sp: "VAV-12=demand" } # back to the demand
   # - { at: 1200, static_tube_off: true }

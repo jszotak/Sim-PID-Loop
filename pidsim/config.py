@@ -116,7 +116,7 @@ def resolve_instance(inst: Dict[str, Any], base_dir: Path, index: int) -> Dict[s
 
 def validate(cfg: Dict[str, Any]) -> None:
     host = cfg["host"]
-    for key in ("name", "device_instance", "address", "ip_network", "virtual_network"):
+    for key in ("name", "device_instance", "ip_network", "virtual_network"):   # address: may come from --address
         if key not in host:
             raise ConfigError(f"host.{key} is required")
     if int(host["ip_network"]) == int(host["virtual_network"]):

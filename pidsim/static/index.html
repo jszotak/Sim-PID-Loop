@@ -215,6 +215,13 @@ label.chk { display: inline-flex; gap: 5px; align-items: center; }
       <button id="demandBtn">Apply</button>
     </div>
     <div class="row-form">
+      <span>One box</span>
+      <select id="boxSel"></select>
+      <input type="number" id="boxCfm" min="0" step="50" style="width:80px"> <span class="muted">cfm</span>
+      <button id="boxSpBtn">Set</button>
+      <button id="boxAutoBtn" title="This box follows the VAV demand again">Follow demand</button>
+    </div>
+    <div class="row-form">
       <button id="minBtn">Boxes to minimum</button>
       <button id="backBtn">Boxes back to demand</button>
       <button id="hsResetBtn">High static reset</button>
@@ -486,7 +493,7 @@ async function pollState() {
   $("unitName").textContent = `${u.name} · device ${u.device_instance}`;
   $("scenarioTitle").textContent = u.scenario;
   $("simTime").textContent = `t = ${u.sim_time.toFixed(1)} s`;
-  $("hostInfo").textContent = `${h.name} · router ${h.device_instance} · network ${h.virtual_network}` +
+  $("hostInfo").textContent = `${h.name} · ${h.demo ? "" : h.address + " (IP network " + h.ip_network + ") · "}router ${h.device_instance} · network ${h.virtual_network}` +
     (h.demo ? " · DEMO" : "") + (h.speed !== 1 ? ` · ${h.speed}× speed` : "") + (h.paused ? " · PAUSED" : "");
   $("pauseBtn").textContent = h.paused ? "Resume" : "Pause";
   const ctl = st.controller;
@@ -506,8 +513,9 @@ async function pollState() {
       : b.satisfied ? (b.pos < 98 ? "Throttling" : "Satisfied") : (b.cfm > b.sp ? "Over, closing" : "Opening");
     return `<tr><td>${b.tag}</td><td class="num">${b.trunk_position.toFixed(2)}</td><td class="num">${b.branch_loss_in.toFixed(2)} in.</td>
       <td><div class="bar" title="${b.pos}%"><div style="width:${b.pos}%"></div></div></td><td class="num">${b.pos.toFixed(0)}</td>
-      <td class="num">${b.cfm.toFixed(0)}</td><td class="num">${b.sp.toFixed(0)}</td><td class="num">${b.inlet.toFixed(2)} in.</td><td>${label}</td></tr>`;
+      <td class="num">${b.cfm.toFixed(0)}</td><td class="num">${b.sp.toFixed(0)}${b.manual_sp ? ' <span class="muted" title="Set by hand; a demand change or Boxes to minimum clears it">(hand)</span>' : ""}</td><td class="num">${b.inlet.toFixed(2)} in.</td><td>${label}</td></tr>`;
   }).join("");
+  syncBoxSel(st.boxes);
   // events
   $("events").innerHTML = st.events.map((e) => `<div><span class="muted">${e.t} · ${e.sim.toFixed ? e.sim.toFixed(1) : e.sim} s</span> ${escapeHtml(e.text)}</div>`).join("");
   // bacnet
@@ -523,6 +531,26 @@ async function pollState() {
   if (!faultsBuilt) buildFaults(st); else syncFaults(st);
   if (!paramsBuilt) buildParams(st);
   if (!scenariosLoaded) loadScenarios();
+}
+
+function syncBoxSel(boxes) {
+  const sel = $("boxSel");
+  const tags = boxes.map((b) => b.tag).join(",");
+  if (sel.dataset.tags !== tags) {
+    const keep = sel.value;
+    sel.innerHTML = boxes.map((b) => `<option>${escapeHtml(b.tag)}</option>`).join("");
+    if (keep && tags.split(",").includes(keep)) sel.value = keep;
+    sel.dataset.tags = tags;
+  }
+  const b = boxes.find((x) => x.tag === sel.value);
+  if (b) {
+    $("boxCfm").max = b.max_cfm;
+    $("boxCfm").placeholder = `0-${b.max_cfm.toFixed(0)}`;
+    if (document.activeElement !== $("boxCfm") && $("boxCfm").dataset.box !== b.tag) {
+      $("boxCfm").value = b.sp.toFixed(0);
+      $("boxCfm").dataset.box = b.tag;
+    }
+  }
 }
 
 function escapeHtml(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -611,6 +639,9 @@ $("saveRun").addEventListener("click", async () => { await post("/api/runs", { n
 $("clearRuns").addEventListener("click", async () => { await post("/api/runs/clear", {}); loadRuns(); });
 $("resetBtn").addEventListener("click", async () => { await post("/api/reset", { scenario: $("scenarioSel").value }); samples = []; seq = 0; faultsBuilt = paramsBuilt = false; pollState(); });
 $("demandBtn").addEventListener("click", () => post("/api/action", { name: "set_demand", value: Number($("demand").value) }));
+$("boxSel").addEventListener("change", () => { $("boxCfm").dataset.box = ""; if (state) syncBoxSel(state.boxes); });
+$("boxSpBtn").addEventListener("click", () => post("/api/action", { name: "box_sp", value: { box: $("boxSel").value, cfm: Number($("boxCfm").value) } }).then(pollState));
+$("boxAutoBtn").addEventListener("click", () => { $("boxCfm").dataset.box = ""; post("/api/action", { name: "box_sp", value: { box: $("boxSel").value, cfm: null } }).then(pollState); });
 $("minBtn").addEventListener("click", () => post("/api/action", { name: "boxes_to_min", value: true }));
 $("backBtn").addEventListener("click", () => post("/api/action", { name: "boxes_to_min", value: false }));
 $("hsResetBtn").addEventListener("click", () => post("/api/action", { name: "hs_reset" }));

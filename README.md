@@ -4,7 +4,7 @@ Virtual equipment for PID loop tuning training. A real BAS controller runs
 the PID loop against a virtual BACnet device; this simulator supplies the
 process physics in real time.
 
-Design plan: [PID Loop Tuning Simulator: Design Plan](https://claude.ai/artifact/YWiQumRG1CVZxHtvQafJCL)
+Design plan: [`docs/DESIGN_PLAN.md`](docs/DESIGN_PLAN.md) (reviewed 30 Nov 2026). Project history and open items: [`project_history.md`](project_history.md).
 
 ## Status
 
@@ -50,24 +50,37 @@ executes at; choosing the PID interval is part of the training.
 
 ```bash
 pip install -r requirements.txt
-python -m pidsim configs/bench-1.yaml                 # real controller, real time
-python -m pidsim configs/bench-1.yaml --demo --speed 5   # no network: mock controller runs a PID
+python -m pidsim configs/bench-1.yaml --address 192.168.10.60/24      # real controller, real time
+python -m pidsim configs/bench-1.yaml --demo --speed 5                 # no network: mock controller runs a PID
 ```
 
 `configs/bench-1.yaml` (one bench per host):
 
 ```
  Bench network (BACnet/IP, ip_network)
- ├── bench controller 240001          duct_static (AI, Out_Of_Service)  sf_status (BI, OOS)  hi_static (BI, OOS)
+ ├── bench controller 240001          duct_static_1 (AI, Out_Of_Service)  sf_status_1 (BI, OOS)  hi_static_1 (BI, OOS)
  └── PID-BENCH-1  <host IP>:47808    router, device 4090000
       └── virtual network 5090
            └── PID-SIM-1  device 4090001  address 5090:1
 ```
 
-Set `host.address` to the PC's IP, `host.ip_network` to the network number
-WebCTRL uses for the bench IP network, and `controller.device_instance` to the
-bench controller. Overrides: `--address 192.168.1.60/24`,
-`--controller PID-SIM-1=240001`, `--scenario PID-SIM-1=configs/scenarios/...`.
+The same config file runs on every bench PC. Each PC is on its own subnet,
+so its IP address is given on the command line and **`--address` is required**
+(except with `--demo`):
+
+| Option | Example | What it sets |
+|---|---|---|
+| `--address` | `192.168.10.60/24` | This PC's IP and mask. A bare IP gets `/24`; add `:47809` for another UDP port |
+| `--ip-network` | `2400` | BACnet network number of the PC's IP network, as WebCTRL has it (default `host.ip_network`, 1) |
+| `--controller` | `240001` | The bench controller's device instance (default `controller.device_instance`) |
+| `--scenario` | `PID-SIM-1=configs/scenarios/...` | Start with another scenario |
+| `--web-port` | `8080` | Web page port |
+
+For example, a bench on 10.1.20.0/24, IP network 2400, controller 240104:
+
+```bash
+python -m pidsim configs/bench-1.yaml --address 10.1.20.60/24 --ip-network 2400 --controller 240104
+```
 
 ### Points on PID-SIM-1 (`configs/templates/pid_sim_static.yaml`)
 
@@ -76,13 +89,15 @@ bench controller. Overrides: `--address 192.168.1.60/24`,
 | controller → sim | `BO-1` | `SF_SS` | Start/Stop, commandable, relinquish default Stop. The fan runs only while it is Start |
 | controller → sim | `AO-1` | `SF_SPD_CMD` | 0-100 %, commandable, relinquish default 0 %. Values outside 0-100 are refused |
 | controller → sim | `AV-1` | `LOOP_SP` | Optional: write the static setpoint here for the trend and scores (-1 = not used) |
-| sim → controller | object named `duct_static` | Duct static | 0-5 in. w.c. Deadband 0.005 in., at most every 0.25 s, heartbeat 5 s. **Out_Of_Service** |
-| sim → controller | object named `sf_status` | Fan status | BI, current-switch style. **Out_Of_Service** |
-| sim → controller | object named `hi_static` | High static switch | BI, closed (active) = normal. **Out_Of_Service** |
+| sim → controller | object named `duct_static_1` | Duct static | 0-5 in. w.c. Deadband 0.005 in., at most every 0.25 s, heartbeat 5 s. **Out_Of_Service** |
+| sim → controller | object named `sf_status_1` | Fan status | BI, current-switch style. **Out_Of_Service** |
+| sim → controller | object named `hi_static_1` | High static switch | BI, closed (active) = normal. **Out_Of_Service** |
 | read-only | `AI-1` `DUCT_STATIC` | | Mode B: read the static with a network input instead |
 | read-only | `AV-101…108`, `BV-101…102` | | True static, discharge static, fan speed, cfm, VAV demand, boxes satisfied / starved, process gain, fan status, high static |
 
-Objects in the controller are found by name, exactly as in `building_simulator`:
+The `_1` comes from `vars: {n: 1}` on the instance in `bench-1.yaml`; the
+template names the objects `duct_static_{n}` and so on. Objects in the
+controller are found by name, exactly as in `building_simulator`:
 the object list is read once, Who-Has is the fallback, and a missing name is
 retried every 10 s.
 
@@ -94,6 +109,9 @@ side) or when its writes arrive. With a real controller the host refuses
 ## Web page
 
 `http://<host>:8080` (port from `web.port` or `--web-port`).
+
+![Start-up with Kp 60, Ti 30](docs/trend-page-startup.png)
+![Demand step, then the static tube pulled off](docs/trend-page-disturbance.png)
 
 - **Live trend**, 5 samples/s, 2 / 5 / 15 / 30 min windows. Three panels on a
   shared time axis: duct static with setpoint (and true static, optional);
@@ -111,6 +129,11 @@ side) or when its writes arrive. With a real controller the host refuses
   tuning change). Saved runs survive a Reset.
 - **VAV boxes** in duct order: damper position, airflow vs setpoint, inlet
   static, and state (opening, throttling, starved).
+- **One box's airflow setpoint:** under Disturbances, pick a box, type its
+  setpoint (0 to its max cfm, so below its minimum is allowed) and *Set*. The
+  box table shows "(hand)" next to it. *Follow demand* hands it back. A VAV
+  demand change, *Boxes to minimum* or *Boxes back to demand* clears every hand
+  setpoint. In a timeline: `{ at: 600, box_sp: "VAV-12=600" }`, `"VAV-12=demand"`.
 - **Instructor:** scenario picker + Reset, Pause, VAV demand, boxes to minimum,
   high static reset, faults, process settings (drive ramps, transmitter
   damping and noise, duct volume, box deadband), the BACnet objects with their
@@ -132,7 +155,7 @@ python tools/run_offline.py configs/scenarios/ahu_startup_static.yaml --hold 75 
 ## VAV schedule
 
 `configs/vav_schedule.csv`, one row per box: `tag, box_max_cfm, box_min_cfm,
-trunk_position (0 = fan, 1 = far end), branch_loss_in (at max flow), stroke_s,
+trunk_position (0 = fan, 1 = far end), branch_loss_in (at max flow), stroke_s (150 s on the lab boxes),
 description`, plus optional `open_static_in`, `deadband_pct`, `demand_factor`.
 The duct sits behind one interface (`pidsim/physics/duct_network.py`), so a
 real ductwork layout can replace the trunk-with-taps model later without

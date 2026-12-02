@@ -15,7 +15,7 @@ one static page); the routes are this simulator's own.
     POST /api/mark     {label?}     start scoring from now
     POST /api/fault    {name, active, value?}
     POST /api/param    {name, value}
-    POST /api/action   {name, value?}
+    POST /api/action   {name, value?}   e.g. {name: "box_sp", value: {box: "VAV-3", cfm: 1200}} (cfm null = follow demand)
     POST /api/runs     {name?}      save the run since the latest mark
     POST /api/runs/clear
 """
@@ -204,7 +204,11 @@ def make_app(host) -> web.Application:
             u.model.apply_event(str(data["name"]), data.get("value"))
         except (KeyError, ValueError, TypeError) as err:
             return bad(err)
-        if data["name"] != "hs_reset":
+        if data["name"] == "box_sp" and isinstance(data.get("value"), dict):
+            v = data["value"]
+            cfm = v.get("cfm")
+            u.trend.mark(u.model.sim_time, f"{v.get('box')} setpoint " + ("follows demand" if cfm in (None, "") else f"{float(cfm):.0f} cfm"))
+        elif data["name"] != "hs_reset":
             u.trend.mark(u.model.sim_time, f"{data['name']} {data.get('value', '')}".strip())
         return web.json_response({"ok": True})
 

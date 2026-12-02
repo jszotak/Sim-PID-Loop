@@ -122,7 +122,7 @@ class AhuStartupStatic(Scenario):
         FaultDef("box_hunting", "VAV box flow loop hunting (value = box number)", "VAV boxes",
                  kind="number", default=1.0),
     ]
-    ACTIONS = ["hs_reset", "set_demand", "boxes_to_min"]
+    ACTIONS = ["hs_reset", "set_demand", "boxes_to_min", "box_sp"]
 
     def __init__(self, params: Optional[Dict[str, Any]] = None, seed: Optional[int] = None,
                  timeline: Optional[List[Dict[str, Any]]] = None, boxes: Optional[List[VavBox]] = None):
@@ -167,6 +167,44 @@ class AhuStartupStatic(Scenario):
         for b in self.boxes:
             b.set_demand(0.0 if self._boxes_to_min else self.p["demand_pct"])
 
+    def _clear_box_setpoints(self) -> None:
+        """A batch change (demand %, boxes to minimum / back) takes every box back from a hand setpoint."""
+        manual = [b.tag for b in self.boxes if b.sp_override is not None]
+        for b in self.boxes:
+            b.sp_override = None
+        if manual:
+            self.log(f"hand setpoints cleared: {', '.join(manual)}")
+
+    def find_box(self, ref: Any) -> VavBox:
+        """A box by tag ('VAV-3') or number (3)."""
+        text = str(ref).strip()
+        for b in self.boxes:
+            if b.tag.lower() == text.lower():
+                return b
+        if text.isdigit():
+            n = int(text)
+            tagged = [b for b in self.boxes if b.tag.endswith(f"-{n}")]
+            if tagged:
+                return tagged[0]
+            if 1 <= n <= len(self.boxes):
+                return self.boxes[n - 1]
+        raise ValueError(f"no VAV box {ref!r}")
+
+    def set_box_sp(self, ref: Any, cfm: Optional[float]) -> None:
+        """Set one box's airflow setpoint by hand (0 to its max cfm), or None to follow the demand again."""
+        b = self.find_box(ref)
+        if cfm is None:
+            b.sp_override = None
+            self._apply_demand()
+            self.log(f"{b.tag} airflow setpoint back to demand ({b.flow_sp:.0f} cfm)")
+            return
+        cfm = float(cfm)
+        if not 0.0 <= cfm <= b.box_max_cfm:
+            raise ValueError(f"{b.tag}: airflow setpoint must be 0-{b.box_max_cfm:.0f} cfm")
+        b.sp_override = cfm
+        self._apply_demand()
+        self.log(f"{b.tag} airflow setpoint {cfm:.0f} cfm (by hand)")
+
     def set_param(self, name: str, value: Any) -> None:
         super().set_param(name, value)
         p = self.p
@@ -185,12 +223,23 @@ class AhuStartupStatic(Scenario):
             self.hs_latched = False
             self.log("high static switch reset")
         elif name == "set_demand":
+            self._clear_box_setpoints()
             self.set_param("demand_pct", float(value))
             self.log(f"VAV demand {float(value):.0f} %")
         elif name == "boxes_to_min":
             self._boxes_to_min = bool(value) if value is not None else True
+            self._clear_box_setpoints()
             self._apply_demand()
             self.log("VAV boxes to minimum" if self._boxes_to_min else "VAV boxes back to demand")
+        elif name == "box_sp":
+            # {"box": "VAV-3", "cfm": 1200} from the page; "VAV-3=1200" or "VAV-3=demand" in a timeline
+            if isinstance(value, dict):
+                ref, cfm = value.get("box"), value.get("cfm")
+            else:
+                ref, _, cfm = str(value).partition("=")
+            if cfm in (None, "", "demand", "auto"):
+                cfm = None
+            self.set_box_sp(ref, cfm)
         else:
             raise KeyError(f"{self.TYPE}: no action named {name!r}")
 
@@ -320,5 +369,6 @@ class AhuStartupStatic(Scenario):
         """Per-box state for the page's box strip (ordered as in the duct)."""
         return [{"tag": b.tag, "pos": round(b.pos * 100, 1), "cfm": round(b.q, 0), "sp": round(b.flow_sp, 0),
                  "inlet": round(b.p_inlet, 3), "tap": round(b.p_tap, 3), "satisfied": b.satisfied,
+                 "manual_sp": b.sp_override is not None, "max_cfm": b.box_max_cfm, "min_cfm": b.box_min_cfm,
                  "starved": b.starved, "trunk_position": b.trunk_position, "branch_loss_in": b.branch_loss_in}
                 for b in self.boxes]

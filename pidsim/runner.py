@@ -11,9 +11,13 @@ Timing:
 - Real time only (speed 1.0) when a real controller is in the loop. --speed
   is accepted only with --demo, where the mock controller's PID runs the loop.
 
-Command-line overrides:
-  --address 192.168.1.60/24      host IP address (BACnet/IP, port 47808 default)
-  --controller PID-SIM-1=240001  point an instance at a different controller
+Command-line options (each bench PC is on its own subnet, so the same config
+file runs everywhere and the PC's own IP address is given here):
+  --address 192.168.1.60/24      this PC's IP address and mask (required unless --demo;
+                                 a bare IP gets /24). Port 47808, or add :47809
+  --ip-network 1                 BACnet network number of that IP network (as in WebCTRL)
+  --controller 240001            the bench controller's device instance
+  --controller PID-SIM-1=240001  the same, naming the instance (hosts with several)
   --scenario PID-SIM-1=configs/scenarios/other.yaml
   --demo                         no network: in-process mock controller with a PID
   --speed 5                      (demo only) run faster than real time
@@ -183,8 +187,10 @@ class Host:
             pid = MockPid(kp=float(d.get("kp", 60)), ti_s=float(d.get("ti_s", 30)), td_s=float(d.get("td_s", 0)),
                           interval_s=float(d.get("interval_s", 1.0)))
             mock.period = pid.interval_s / self.speed
+            names = {pt.signal: pt.object_name for pt in unit.link.points if pt.object_name}
             mock.logics.append(PidDemoLogic(mock, int(unit.cfg["device_instance"]), float(d.get("setpoint", 1.5)),
-                                            pid, label=unit.name))
+                                            pid, pv_object=names.get(unit.model.PV, unit.model.PV),
+                                            status_object=names.get("sf_status", "sf_status"), label=unit.name))
             mocks.append(mock)
         return mocks
 
@@ -232,17 +238,38 @@ class Host:
     def host_state(self) -> Dict[str, Any]:
         h = self.cfg["host"]
         return {"name": self.name, "device_instance": int(h["device_instance"]),
-                "address": "in-process demo network" if self.demo else h["address"],
+                "address": "in-process demo network" if self.demo else h.get("address"),
                 "ip_network": self.ip_network, "virtual_network": self.virtual_network,
                 "speed": self.speed, "paused": self.paused, "demo": self.demo,
                 "units": [u.name for u in self.units],
                 "demo_controllers": [m.snapshot() for m in self.mocks]}
 
 
+def normalize_address(text: str) -> str:
+    """'192.168.10.60' -> '192.168.10.60/24'; checks the IP, mask and optional :port."""
+    text = text.strip()
+    ip, _, port = text.partition(":")
+    ip, slash, mask = ip.partition("/")
+    parts = ip.split(".")
+    if len(parts) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
+        raise SystemExit(f"--address: {text!r} is not an IPv4 address, e.g. 192.168.10.60/24")
+    if slash and not (mask.isdigit() and 8 <= int(mask) <= 30):
+        raise SystemExit(f"--address: mask /{mask} must be 8-30, e.g. 192.168.10.60/24")
+    if port and not (port.isdigit() and 1 <= int(port) <= 65535):
+        raise SystemExit(f"--address: port {port!r} is not a UDP port")
+    return f"{ip}/{mask or 24}" + (f":{port}" if port else "")
+
+
 def apply_overrides(cfg: Dict[str, Any], args: argparse.Namespace) -> Dict[str, Any]:
     h = cfg["host"]
-    if args.address:
-        h["address"] = args.address
+    if getattr(args, "address", None):
+        h["address"] = normalize_address(args.address)
+    if getattr(args, "ip_network", None) is not None:
+        if not 1 <= args.ip_network <= 65534 or args.ip_network == int(h["virtual_network"]):
+            raise SystemExit(f"--ip-network must be 1-65534 and not the virtual network {h['virtual_network']}")
+        h["ip_network"] = args.ip_network
+    if not getattr(args, "demo", False) and not h.get("address"):
+        raise SystemExit("give this PC's IP address: --address 192.168.x.y/24 (or run with --demo)")
     if args.speed is not None:
         if not args.demo and args.speed != 1.0:
             raise SystemExit("--speed needs --demo: with a real controller the physics runs in real time")
@@ -251,6 +278,10 @@ def apply_overrides(cfg: Dict[str, Any], args: argparse.Namespace) -> Dict[str, 
         cfg.setdefault("web", {})["port"] = args.web_port
     for item in args.controller or []:
         name, _, dev = item.partition("=")
+        if not dev and name.isdigit():
+            if len(cfg["instances"]) != 1:
+                raise SystemExit("--controller: this host has several instances; use NAME=DEVICE_ID")
+            name, dev = cfg["instances"][0]["name"], name
         matches = [i for i in cfg["instances"] if i["name"] == name]
         if not matches or not dev.isdigit():
             raise SystemExit(f"--controller expects NAME=DEVICE_ID with a known instance name, got {item!r}")
@@ -287,8 +318,9 @@ async def amain(args: argparse.Namespace) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="PID loop tuning simulator host")
     ap.add_argument("config", help="host YAML file")
-    ap.add_argument("--address", help="host BACnet/IP address, e.g. 192.168.1.60/24")
-    ap.add_argument("--controller", action="append", metavar="NAME=ID", help="controller device ID for an instance")
+    ap.add_argument("--address", help="this PC's IP address, e.g. 192.168.10.60/24 (required unless --demo)")
+    ap.add_argument("--ip-network", type=int, help="BACnet network number of the PC's IP network (as in WebCTRL)")
+    ap.add_argument("--controller", action="append", metavar="[NAME=]ID", help="the bench controller's device instance")
     ap.add_argument("--scenario", action="append", metavar="NAME=PATH", help="scenario YAML for an instance")
     ap.add_argument("--web-port", type=int)
     ap.add_argument("--speed", type=float, help="time acceleration (demo only)")

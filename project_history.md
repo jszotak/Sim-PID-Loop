@@ -1,13 +1,13 @@
 # PID Loop Tuning Simulator: Project History
 
 **Repository:** https://github.com/jszotak/Sim-PID-Loop.git
-**Working branch:** `physics-phase1` (phases 1 to 3 are on this branch; nothing has been merged to the default branch yet)
-**History covers:** 2026-11-30 to 2026-12-01
+**Default branch:** `main`. Phases 1 to 3 were built on `physics-phase1` and merged to `main` through
+pull requests #1 and #2 (30 Nov 2026). `main` also has the handover upload (1 Dec) and later work.
+**History covers:** 2026-11-30 to 2026-12-02
 
 ```bash
 git clone https://github.com/jszotak/Sim-PID-Loop.git
 cd Sim-PID-Loop
-git checkout physics-phase1
 ```
 
 ---
@@ -57,7 +57,7 @@ The plan is to add multiple scenarios with different process behavior over time.
 - Runner: fixed 50 ms physics step. Real time only when a real controller is connected. `--demo --speed 5` runs the mock PID over an in-process BACnet network.
 - 20 tests, including end-to-end BACnet tests.
 
-Run: `python -m pidsim configs/bench-1.yaml`
+Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 Dec changes below)
 
 ### Phase 3: Trend page (web UI)
 - Served at `http://<pc>:8080`.
@@ -65,8 +65,18 @@ Run: `python -m pidsim configs/bench-1.yaml`
 - Tuning scores since the last reset, setpoint change, disturbance or "Mark now": rise time, overshoot, settling time, IAE, oscillation period, peak static and measured command interval.
 - Save run and overlay for before/after comparison.
 - VAV box table, scenario reset, disturbances (demand step, boxes to minimum, high static reset), faults, process settings, BACnet priority arrays and write status, CSV export.
-- 25 tests. Screenshots: `trend-page-startup.png`, `trend-page-disturbance.png`.
+- 25 tests. Screenshots: `docs/trend-page-startup.png`, `docs/trend-page-disturbance.png`.
 - Demo finding: a tuning that started cleanly (Kp 60, Ti 30 s) oscillated when VAV demand dropped to 40 %, which is the expected gain change at low flow. Pulling the static tube drove the PID to 100 % and tripped the high static switch.
+
+### Account move and bench changes (2 Dec 2026)
+
+- Project continued on the new account, in this repository; the equipment simulator (`building_simulator`) is developed separately.
+- **IP address on the command line.** Each bench PC is on its own subnet, so `bench-1.yaml` no longer holds an address and `--address` is required (bare IP gets `/24`). New `--ip-network`; `--controller 240104` works without the instance name. The page header shows the PC's address and IP network.
+- **Controller point names** are `duct_static_1`, `sf_status_1`, `hi_static_1` (the Out_Of_Service inputs already exist in the controller program). Set by `vars: {n: 1}` in `bench-1.yaml`; the template uses `duct_static_{n}`. The demo controller uses the same names.
+- **VAV stroke time 150 s** on every box (the lab boxes), schedule and default. Start-up with Kp 60 / Ti 30 still reaches 1.5 in. with about 1 % overshoot; settling 75 s.
+- **One box's airflow setpoint by hand** (page: Disturbances → One box; timeline: `box_sp: "VAV-12=600"`). 0 to the box max, so below its minimum is allowed. A batch demand change or boxes to minimum / back clears hand setpoints; parameter changes keep them.
+- Design plan and screenshots copied into `docs/`.
+- 33 tests.
 
 ---
 
@@ -88,21 +98,17 @@ Run: `python -m pidsim configs/bench-1.yaml`
 | One bench per host PC | Decided in plan review. |
 | Default sizes: 20,000 cfm, 12 boxes, 1.5 in. setpoint, 3.5 in. high static trip | Plan defaults; confirm these against your lab's intent. |
 | Built phase 1 to 3 on one branch without pull requests between phases | Your call to keep moving straight through. |
+| IP address required on the command line, not in the config | Benches are on their own subnets; one config file runs on every PC. |
+| Batch demand changes clear per-box hand setpoints | "All boxes to X" should mean all boxes; a hand setpoint is a one-off disturbance. |
 
-Design plan artifact (on the original account): "PID Loop Tuning Simulator: Design Plan".
+Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact on 2 Dec 2026).
 
 ---
 
 ## 4. What is still open
 
-1. **Phase 4: bench test on the real ALC controller.** Edit `configs/bench-1.yaml` first:
-   - `host.address`: bench PC IP.
-   - `host.ip_network`: the network number WebCTRL uses for the bench IP network.
-   - `controller.device_instance`: your controller (placeholder is 240001).
-   - Create the Out_Of_Service points `duct_static`, `sf_status`, `hi_static` in the controller program.
-2. **Merge `physics-phase1` to the default branch** through a pull request and review.
-3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (90 s stroke). Overshoot there comes mainly from integral windup. Shorten `stroke_s` in the VAV schedule if you want that phase to bite harder.
+1. **Phase 4: bench test on the real ALC controller.** Per bench PC: `--address`, `--ip-network` (the number WebCTRL uses for that bench's IP network) and `--controller` (placeholder 240001). The controller program has `duct_static_1`, `sf_status_1`, `hi_static_1` as Out_Of_Service inputs. Measure the round trip and adjust write rates.
+2. **Next: model other processes for tuning practice** (design doc with review questions first): see `docs/DESIGN_PLAN.md` section 4 for the candidates.
+3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (now 150 s stroke). Overshoot there comes mainly from integral windup.
 4. **Ductwork layout, duct sizes and a real VAV schedule** to replace the CSV pressure drops.
-5. **Additional scenarios** with different process physics (only AHU fan start-up/static exists).
-6. **Confirm defaults and device numbering** (cfm, box count, setpoint, 4090000/4090001/5090) fit the lab plan.
-7. **Account move items:** the design plan artifact and the two screenshots live on the old account; copy them into the repo (for example `docs/`) so they travel with the code.
+5. **Variants of scenario 1** (oversized fan, sensor position, ramp times, noisy sensor, box distribution).

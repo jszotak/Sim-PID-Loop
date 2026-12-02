@@ -180,3 +180,51 @@ def test_scores_on_a_known_response():
     s = response_scores(samples, sp, start_pv=0.0)
     assert s["rise_s"] == pytest.approx(5.0 * math.log(10), abs=0.2)
     assert s["overshoot_pct"] == pytest.approx(0.0, abs=1e-9)
+
+
+# ----- individual box setpoints ---------------------------------------------------
+
+def test_schedule_stroke_is_150_s():
+    assert {b.stroke_s for b in load_boxes(ROOT / "configs" / "vav_schedule.csv")} == {150.0}
+
+
+def test_one_box_setpoint_by_hand():
+    sc = scenario()
+    b3 = sc.find_box("VAV-3")
+    others = {b.tag: b.flow_sp for b in sc.boxes if b is not b3}
+    sc.apply_event("box_sp", {"box": "VAV-3", "cfm": 600})
+    assert b3.flow_sp == 600
+    assert {b.tag: b.flow_sp for b in sc.boxes if b is not b3} == others
+    # by number, and from a timeline string; below the box minimum is allowed (hand setpoint)
+    sc.apply_event("box_sp", "12=100")
+    assert sc.find_box("VAV-12").flow_sp == 100
+    assert sc.box_table()[11]["manual_sp"] is True
+    # a parameter change keeps hand setpoints; a batch demand change clears them
+    sc.set_param("accel_s", 45)
+    assert b3.flow_sp == 600
+    sc.apply_event("set_demand", 50)
+    assert b3.flow_sp == pytest.approx(b3.box_max_cfm * 0.5)
+    assert not any(r["manual_sp"] for r in sc.box_table())
+    # back to demand, and range checks
+    sc.apply_event("box_sp", {"box": 3, "cfm": 900})
+    sc.apply_event("box_sp", {"box": "VAV-3", "cfm": None})
+    assert b3.flow_sp == pytest.approx(b3.box_max_cfm * 0.5)
+    with pytest.raises(ValueError):
+        sc.apply_event("box_sp", {"box": "VAV-3", "cfm": b3.box_max_cfm + 1})
+    with pytest.raises(ValueError):
+        sc.apply_event("box_sp", {"box": "VAV-99", "cfm": 500})
+
+
+def test_boxes_to_min_clears_hand_setpoints():
+    sc = scenario()
+    sc.apply_event("box_sp", "VAV-1=1500")
+    sc.apply_event("boxes_to_min", True)
+    assert all(b.flow_sp == b.box_min_cfm for b in sc.boxes)
+
+
+def test_hand_setpoint_box_reaches_it():
+    sc = scenario()
+    hold(sc, 85, 200)
+    sc.apply_event("box_sp", "VAV-5=800")
+    hold(sc, 85, 200)
+    assert sc.find_box("VAV-5").q == pytest.approx(800, rel=0.06)

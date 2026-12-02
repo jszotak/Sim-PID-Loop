@@ -79,6 +79,39 @@ def test_real_controller_requires_real_time():
         apply_overrides(load_host_config(str(BENCH)), Args)
 
 
+def _args(**kw):
+    base = dict(address=None, ip_network=None, web_port=None, controller=None, scenario=None, speed=None, demo=False)
+    base.update(kw)
+    return type("Args", (), base)
+
+
+def test_address_is_required_on_the_command_line():
+    with pytest.raises(SystemExit, match="--address"):
+        apply_overrides(load_host_config(str(BENCH)), _args())
+    cfg = apply_overrides(load_host_config(str(BENCH)), _args(demo=True))       # demo needs no address
+    assert "address" not in cfg["host"]
+
+
+def test_address_ip_network_and_controller_overrides():
+    cfg = apply_overrides(load_host_config(str(BENCH)),
+                          _args(address="10.20.30.40", ip_network=2400, controller=["240104"]))
+    assert cfg["host"]["address"] == "10.20.30.40/24"          # bare IP gets /24
+    assert cfg["host"]["ip_network"] == 2400
+    assert cfg["instances"][0]["controller"]["device_instance"] == 240104
+    cfg = apply_overrides(load_host_config(str(BENCH)), _args(address="172.16.5.9/22:47809"))
+    assert cfg["host"]["address"] == "172.16.5.9/22:47809"
+    for bad in ("192.168.1", "192.168.1.300/24", "10.0.0.1/33"):
+        with pytest.raises(SystemExit):
+            apply_overrides(load_host_config(str(BENCH)), _args(address=bad))
+    with pytest.raises(SystemExit):
+        apply_overrides(load_host_config(str(BENCH)), _args(address="10.0.0.1", ip_network=5090))
+
+
+def test_controller_point_names_have_the_bench_suffix():
+    inst = load_host_config(str(BENCH))["instances"][0]
+    assert [w["object_name"] for w in inst["controller"]["writes"]] == ["duct_static_1", "sf_status_1", "hi_static_1"]
+
+
 def test_controller_drives_fan_and_gets_static():
     """A controller writes start + speed over BACnet; the sim writes duct_static etc. into its OOS inputs."""
     asyncio.run(_controller_test())
@@ -87,9 +120,9 @@ def test_controller_drives_fan_and_gets_static():
 async def _controller_test():
     host = Host(bench_cfg(), demo=True, demo_controllers=False)
     ctl = MockController(240001, bacnet_io.virtual_port(1, DEMO_LAN, 1, 0x10), name="CTRL-240001")
-    ctl.add_point("duct_static", "analog-input,7", "inchesOfWater")       # not the demo ids: found by name
-    ctl.add_point("sf_status", "binary-input,3", "noUnits")
-    ctl.add_point("hi_static", "binary-input,4", "noUnits")
+    ctl.add_point("duct_static_1", "analog-input,7", "inchesOfWater")       # not the demo ids: found by name
+    ctl.add_point("sf_status_1", "binary-input,3", "noUnits")
+    ctl.add_point("hi_static_1", "binary-input,4", "noUnits")
     unit = host.unit()
     try:
         task = asyncio.create_task(host.run())
@@ -100,14 +133,14 @@ async def _controller_test():
         assert str(addr).startswith("5090:")
         await ctl.app.write_property(addr, "binary-output,1", "present-value", BinaryPV.active, priority=10)
         await ctl.app.write_property(addr, "analog-output,1", "present-value", Real(80.0), priority=10)
-        assert await wait_for(lambda: ctl.value("sf_status") is True, 10)
-        assert await wait_for(lambda: (ctl.value("duct_static") or 0) > 0.1, 15)
-        assert ctl.value("hi_static") is True
+        assert await wait_for(lambda: ctl.value("sf_status_1") is True, 10)
+        assert await wait_for(lambda: (ctl.value("duct_static_1") or 0) > 0.1, 15)
+        assert ctl.value("hi_static_1") is True
         assert unit.model.inputs["sf_ss"] is True
         assert unit.model.inputs["sf_spd_cmd"] == pytest.approx(80.0)
         # the controller's copy follows the simulator's transmitter
         await asyncio.sleep(0.6)
-        assert ctl.value("duct_static") == pytest.approx(unit.model.signals["duct_static"], abs=0.05)
+        assert ctl.value("duct_static_1") == pytest.approx(unit.model.signals["duct_static"], abs=0.05)
         # out-of-range speed command is refused
         with pytest.raises(BaseException):
             await ctl.app.write_property(addr, "analog-output,1", "present-value", Real(150.0), priority=10)
@@ -117,7 +150,7 @@ async def _controller_test():
         # relinquish the start: relinquish default is Stop, so the fan stops and status drops
         await ctl.app.write_property(addr, "binary-output,1", "present-value", Null(()), priority=10)
         assert await wait_for(lambda: unit.model.inputs["sf_ss"] is False, 5)
-        assert await wait_for(lambda: ctl.value("sf_status") is False, 30)
+        assert await wait_for(lambda: ctl.value("sf_status_1") is False, 30)
         task.cancel()
         try:
             await task
