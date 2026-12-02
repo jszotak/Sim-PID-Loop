@@ -141,6 +141,7 @@ Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 
 | One application with on-the-fly selectable scenarios, not a separate application per process (2 Dec 2026) | About 80 % of the program (BACnet, controller writes, trend, scores, page shell) is shared; a second copy would need every fix twice. |
 | New processes follow the same approach: design doc with numbered review questions and defaults, answers, then build (2 Dec 2026) | Same method as phases 1 to 3 and building_simulator. |
 | Batch demand changes clear per-box hand setpoints | "All boxes to X" should mean all boxes; a hand setpoint is a one-off disturbance. |
+| Supply fan speed command is the speed, 1:1, clamped at the drive minimum (2 Dec 2026, from bench test) | The first build scaled 0-100 % over minimum..100 % like a 2-10 V reference (20 % command ran 36 %). The owner wants a command at or below the 20 % minimum to hold minimum and 25 % to run 25 %. Gain per 1 % of command is about 25 % higher than the first build's table; Kp 60 / Ti 30 still starts cleanly. Scenario 5's relief fan already worked this way; valves and dampers map 0-100 % to stroke directly. |
 
 Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact on 2 Dec 2026).
 

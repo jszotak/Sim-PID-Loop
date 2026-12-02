@@ -3,9 +3,10 @@ Variable frequency drive and motor, as the fan sees it.
 
 - Start/stop: the drive runs only while its start command is on and its run
   permissive (safeties, e.g. the high static switch) is made.
-- Speed reference: 0-100 % maps to minimum..maximum speed, like an analog
-  reference scaled min Hz..max Hz on a real drive. A reference below the
-  minimum still runs at minimum speed.
+- Speed reference: the command is the speed, 1:1 (25 % command = 25 % speed).
+  A command at or below the minimum speed runs at minimum speed (the drive's
+  minimum frequency is a clamp, not an offset; it does not rescale the span
+  the way a 2-10 V reference would).
 - Ramps: accel / decel time for 0 -> 100 % speed (the drive's ramp
   parameters). A stop is a ramp stop; losing the run permissive is a coast
   stop (much slower, the fan's own inertia and air drag).
@@ -38,7 +39,7 @@ class Drive:
         """Speed reference (per unit) for a 0-100 % command while running."""
         lo = self.min_speed_pct / 100.0
         cmd = max(0.0, min(100.0, cmd_pct)) / 100.0
-        return lo + (1.0 - lo) * cmd
+        return max(lo, cmd)
 
     def step(self, h: float, start: bool, cmd_pct: float, permissive: bool = True) -> float:
         """Advance h seconds; return actual speed (per unit)."""

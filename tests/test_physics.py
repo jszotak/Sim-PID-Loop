@@ -44,6 +44,10 @@ def test_drive_ramps_and_minimum_speed():
     for _ in range(int(60 / 0.05)):
         d.step(0.05, True, 0.0)
     assert d.speed == pytest.approx(0.2, abs=0.001)         # 0 % command runs at minimum speed
+    for cmd, want in ((20.0, 0.20), (15.0, 0.20), (25.0, 0.25), (60.0, 0.60), (100.0, 1.0)):
+        for _ in range(int(60 / 0.05)):
+            d.step(0.05, True, cmd)
+        assert d.speed == pytest.approx(want, abs=0.001)    # command = speed, clamped at the minimum
     d.step(0.05, False, 0.0)
     assert not d.running
 

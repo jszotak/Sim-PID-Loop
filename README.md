@@ -54,7 +54,7 @@ the controller on Reset; the device instance and address stay the same.
 | Loop | Point | Range |
 |---|---|---|
 | PV | `duct_static` | 0-5 in. w.c. transmitter, 2/3 down the longest run |
-| Output | `sf_spd_cmd` | 0-100 % (min speed..100 % on the drive) |
+| Output | `sf_spd_cmd` | 0-100 % = drive speed, 1:1; at or below the drive minimum (20 %) it runs at minimum |
 | Start | `sf_ss` | fan runs only while On |
 
 What the physics does (`pidsim/scenarios/ahu_startup_static.py`):
@@ -72,8 +72,8 @@ Measured with the default configuration (`configs/scenarios/ahu_startup_static.y
 
 | Speed command | Static | Boxes satisfied | Static per 1 % command |
 |---|---|---|---|
-| 30 % → 50 % | 0.17 → 0.32 in. | 0 → 4 | about 0.008 in. |
-| 75 % → 80 % | 1.05 → 1.44 in. | 12 | about 0.08 in. (about 10×) |
+| 30 % → 50 % | 0.07 → 0.22 in. | 0 → 1 | about 0.008 in. |
+| 80 % → 85 % | 1.04 → 1.55 in. | 12 | about 0.10 in. (about 13×) |
 
 The physics runs on a fixed 50 ms step whatever rate the controller's PID
 executes at; choosing the PID interval is part of the training.

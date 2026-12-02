@@ -330,8 +330,11 @@ class AhuStartupStatic(Scenario):
                 P = self._solve_discharge(s, 1.0)
                 self.duct._solve(P)
                 vals.append(self.duct._pressures(P, self.duct._q_box)[self.duct.sensor_position])
-            # per 1 % of the speed COMMAND (the loop output), which spans min speed..100 %
-            return (vals[1] - vals[0]) * (1.0 - self.p["min_speed_pct"] / 100.0)
+            # per 1 % of the speed command (the loop output): command = speed above the minimum,
+            # and below the minimum the command does nothing
+            if float(self.inputs["sf_spd_cmd"]) < self.p["min_speed_pct"]:
+                return 0.0
+            return vals[1] - vals[0]
         finally:
             self.p["duct_volume_ft3"] = vol
             self.p_dis, self.duct._q_box = saved[0], saved[1]
