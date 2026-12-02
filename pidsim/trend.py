@@ -111,9 +111,9 @@ class Trend:
         interval = (cmd_t[-1] - cmd_t[0]) / (len(cmd_t) - 1) if len(cmd_t) > 2 else None
         out = {"setpoint": sp, "mark_t": self.mark_t, "mark": self.mark_label, "duration_s": pts[-1]["t"] - pts[0]["t"],
                "peak_pv": max(x["pv"] for x in pts), "cmd_interval_s": interval, "scores": sc}
-        for field, key in self.peaks:
+        for field, key, *mode in self.peaks:          # (field, key) = highest; (field, key, "min") = lowest
             vals = [x[field] for x in pts if x.get(field) is not None]
-            out[key] = max(vals) if vals else None
+            out[key] = (min(vals) if mode and mode[0] == "min" else max(vals)) if vals else None
         return out
 
     def save_run(self, name: str) -> Dict[str, Any]:

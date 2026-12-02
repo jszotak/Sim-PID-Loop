@@ -199,6 +199,26 @@ label.chk { display: inline-flex; gap: 5px; align-items: center; }
       <button id="hsResetBtn">High static reset</button>
     </div>
     </div>
+    <div data-controls="economizer_mat" hidden>
+    <div class="row-form">
+      <span>OAT</span>
+      <input type="number" id="oatIn" min="-30" max="110" step="1" style="width:64px"> <span class="muted">°F</span>
+      <button id="oatBtn">Apply</button>
+      <span>RAT</span>
+      <input type="number" id="ratIn" min="50" max="90" step="1" style="width:56px"> <span class="muted">°F</span>
+      <button id="ratBtn">Apply</button>
+    </div>
+    <div class="row-form">
+      <span>OAT ramp</span>
+      <input type="number" id="rampIn" min="-60" max="60" step="1" value="20" style="width:56px"> <span class="muted">°F/h</span>
+      <button id="rampBtn">Start</button>
+      <button id="rampStopBtn">Stop</button>
+    </div>
+    <div class="row-form">
+      <button id="gustBtn">Gusty wind (2 min)</button>
+      <button id="frzResetBtn">Freezestat reset</button>
+    </div>
+    </div>
     <div data-controls="hw_converter" hidden>
     <div class="row-form">
       <span>Building load</span>
@@ -505,6 +525,8 @@ async function pollState() {
     (x.status ? `<div>${statusHtml(x.status.ok, x.status.good, x.status.bad, x.status.warn)}</div>` : `<div class="v">${escapeHtml(x.text)}</div>`) + `</div>`).join("");
   if (st.params.demand_pct !== undefined && document.activeElement !== $("demand")) $("demand").value = st.params.demand_pct;
   if (st.params.load_pct !== undefined && document.activeElement !== $("load")) $("load").value = st.params.load_pct;
+  if (st.params.oat_f !== undefined && document.activeElement !== $("oatIn")) $("oatIn").value = Number(st.params.oat_f).toFixed(1);
+  if (st.params.rat_f !== undefined && document.activeElement !== $("ratIn")) $("ratIn").value = st.params.rat_f;
   $("tableSection").hidden = !st.table;
   if (st.table) {
     $("tableTitle").textContent = st.table.title;
@@ -654,6 +676,12 @@ $("hsResetBtn").addEventListener("click", () => post("/api/action", { name: "hs_
 $("loadBtn").addEventListener("click", () => post("/api/action", { name: "set_load", value: Number($("load").value) }));
 $("dipBtn").addEventListener("click", () => post("/api/action", { name: "steam_dip", value: Number($("dipPsig").value) }));
 $("hlResetBtn").addEventListener("click", () => post("/api/action", { name: "hl_reset" }));
+$("oatBtn").addEventListener("click", () => post("/api/action", { name: "set_oat", value: Number($("oatIn").value) }));
+$("ratBtn").addEventListener("click", () => post("/api/action", { name: "set_rat", value: Number($("ratIn").value) }));
+$("rampBtn").addEventListener("click", () => post("/api/action", { name: "oat_ramp", value: Number($("rampIn").value) }));
+$("rampStopBtn").addEventListener("click", () => post("/api/action", { name: "oat_ramp", value: 0 }));
+$("gustBtn").addEventListener("click", () => post("/api/action", { name: "gust_burst", value: true }));
+$("frzResetBtn").addEventListener("click", () => post("/api/action", { name: "frz_reset" }));
 window.addEventListener("resize", draw);
 
 pollState(); loadRuns(); pollTrend(); pollScores();

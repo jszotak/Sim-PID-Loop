@@ -17,6 +17,7 @@ Design plan: [`docs/DESIGN_PLAN.md`](docs/DESIGN_PLAN.md) (reviewed 30 Nov 2026)
 | 5 | Tuning scores on the page, disturbances, scenario variants | |
 | 6 | Ductwork layout (sizes, lengths, fittings), more loop types | later |
 | S2 | Scenario 2: HW converter with an oversized steam valve; scenarios selectable on the page | **done** (bench test next) |
+| S3 | Scenario 3: mixed air temperature on the economizer dampers | **done** (bench test next) |
 
 Scenarios are picked on the page (Scenario → Reset), one at a time. A scenario
 that needs other points (scenario 2) swaps PID-SIM-1's objects and the writes to
@@ -27,6 +28,10 @@ the controller on Reset; the device instance and address stay the same.
 | `ahu_startup_static.yaml` | Scenario 1: supply fan start-up, duct static | `pid_sim_static.yaml` |
 | `hw_converter_oversized.yaml` | Scenario 2: HW converter, steam valve with an 18 % dead band, 140 °F setpoint | `pid_sim_hw_converter.yaml` |
 | `hw_converter_right_sized.yaml` | Scenario 2, right-sized valve (before / after, same program) | `pid_sim_hw_converter.yaml` |
+| `econ_cold_day.yaml` | Scenario 3: mixed air on the economizer dampers, 10 °F OA | `pid_sim_economizer.yaml` |
+| `econ_mild_day.yaml` | Scenario 3 at 45 °F OA: same tuning? | `pid_sim_economizer.yaml` |
+| `econ_parallel_blades.yaml` | Scenario 3 with every damper parallel blade | `pid_sim_economizer.yaml` |
+| `econ_morning_ramp.yaml` | Scenario 3, OA warming 5 → 50 °F over 2 h | `pid_sim_economizer.yaml` |
 
 ## Scenario 1: AHU supply fan start-up and duct static
 
@@ -135,6 +140,25 @@ load. The page shows two gains: **now** (about 4 °F per 1 % in the live band) a
 
 ![Scenario 2 in demo mode: Kp 1, Ti 60 s, output low limit 17 %](docs/hw-converter-page.png)
 
+## Scenario 3: mixed air temperature on the economizer dampers
+
+Design and measured behaviour: [`docs/ECONOMIZER_MAT_DESIGN.md`](docs/ECONOMIZER_MAT_DESIGN.md).
+
+| Loop | Point | Range |
+|---|---|---|
+| PV | `mat_1` | Mixed air temperature, °F (averaging element, 25 s lag) |
+| Output | `ECON_DMPR_CMD` (AO-1) | 0-100 % OA open, **direct acting**. 90 s actuator, spring-closes the OA damper with the fan off |
+| Start | `SF_SS` (BO-1) | Supply fan (and the return fan with it) |
+
+The controller also gets `oat_1`, `rat_1` (AI), `sf_status_1` and `frz_stat_1`
+(BI, closed = normal; 38 °F on the coldest point of the coil face, manual reset,
+stops the fan), all Out_Of_Service. Setpoint 55 °F, RAT 72 °F. OA and EA dampers
+opposed blade, RA parallel. The gain at the operating point falls about 3× from a
+0 °F morning to a 50 °F afternoon; a wound-up or fast start on a cold day trips
+the freezestat while MAT still reads in the 40s.
+
+![Scenario 3 in demo mode, 10 °F OA](docs/economizer-page.png)
+
 ## Web page
 
 `http://<host>:8080` (port from `web.port` or `--web-port`).
@@ -179,6 +203,8 @@ python tools/run_offline.py configs/scenarios/ahu_startup_static.yaml --kp 60 --
 python tools/run_offline.py configs/scenarios/ahu_startup_static.yaml --hold 75 --csv run.csv          # open loop
 python tools/run_offline.py configs/scenarios/hw_converter_oversized.yaml --sp 140 --kp 1 --ti 60 --out-min 17   # holds 140 F
 python tools/run_offline.py configs/scenarios/hw_converter_oversized.yaml --sp 140 --kp 5 --ti 60                # slams the valve
+python tools/run_offline.py configs/scenarios/econ_cold_day.yaml --sp 55 --kp 5 --ti 60                          # direct acting (automatic)
+python tools/run_offline.py configs/scenarios/econ_cold_day.yaml --sp 55 --kp 20 --ti 30                         # hunts on a cold day
 ```
 
 `--set PARAM=VALUE` overrides any scenario parameter, e.g. `--set accel_s=60`.
@@ -197,8 +223,9 @@ changing the boxes, fan or scenarios.
 ```
 pidsim/
   models/base.py           EquipmentModel (from building_simulator @ 5dae180, unchanged)
-  physics/                 drive, fan, duct_network, vav_box, sensor, steam (table, valve, actuator)
+  physics/                 drive, fan, duct_network, vav_box, sensor, steam, actuator, temperature
   scenarios/               base (fixed step, timeline, page description), ahu_startup_static, hw_converter,
+                           economizer_mat,
                            registry + YAML loader
   schedule.py              VAV schedule CSV
   mockpid.py               PID standing in for the controller (offline runs, tests, demo)

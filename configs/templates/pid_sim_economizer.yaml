@@ -1,0 +1,112 @@
+# ===========================================================================
+#  Template: PID-SIM device for the economizer MAT scenarios (scenario 3 and
+#  its variants). They all use these points, so the controller program does
+#  not change between them.
+#
+#  Points list:
+#    controller -> simulator : supply fan start/stop      (simulator BO-1 SF_SS)
+#    controller -> simulator : economizer damper command  (simulator AO-1 ECON_DMPR_CMD, 0-100 % OA)
+#    controller -> simulator : loop setpoint              (simulator AV-1 LOOP_SP, optional, for the trend)
+#    simulator -> controller : mixed air temperature      (object mat_{n}, Out_Of_Service AI, F)
+#    simulator -> controller : outside air temperature    (object oat_{n}, Out_Of_Service AI, F)
+#    simulator -> controller : return air temperature     (object rat_{n}, Out_Of_Service AI, F)
+#    simulator -> controller : supply fan status          (object sf_status_{n}, Out_Of_Service BI)
+#    simulator -> controller : freezestat                 (object frz_stat_{n}, Out_Of_Service BI, closed = normal)
+#
+#  The loop is DIRECT acting: MAT above setpoint opens the OA damper.
+#  {n} comes from the instance's vars (bench-1.yaml: n: 1, so mat_1).
+#  The object numbers BO-1, AO-1 and AV-1 are the same as scenarios 1 and 2.
+# ===========================================================================
+
+model_name: PID Loop Tuning Simulator
+description: AHU mixing box, mixed air temperature on the economizer dampers
+
+commands:
+  - object: binary-output,1
+    name: SF_SS
+    input: sf_ss
+    description: Supply fan start/stop (the damper actuator is powered with the fan)
+    active_text: Start
+    inactive_text: Stop
+    relinquish_default: false
+  - object: analog-output,1
+    name: ECON_DMPR_CMD
+    input: econ_cmd
+    description: Economizer damper command, % OA open (PID output, direct acting)
+    units: percent
+    relinquish_default: 0.0
+    min: 0
+    max: 100
+    cov_increment: 0.1
+  - object: analog-value,1
+    name: LOOP_SP
+    input: loop_sp
+    description: MAT setpoint, written by the controller for the trend (-1 = not used)
+    units: degreesFahrenheit
+    relinquish_default: -1.0
+    cov_increment: 0.1
+
+controller:
+  min_interval: 0.25
+  tick_s: 0.1
+  writes:
+    - name: Mixed air temperature
+      signal: mat
+      object_name: mat_{n}
+      demo_object: analog-input,1
+      deadband: 0.1                   # F
+      heartbeat: 5
+    - name: Outside air temperature
+      signal: oat
+      object_name: oat_{n}
+      demo_object: analog-input,2
+      deadband: 0.2
+      heartbeat: 30
+    - name: Return air temperature
+      signal: rat
+      object_name: rat_{n}
+      demo_object: analog-input,3
+      deadband: 0.2
+      heartbeat: 30
+    - name: Supply fan status
+      signal: sf_status
+      object_name: sf_status_{n}
+      demo_object: binary-input,1
+      heartbeat: 10
+    - name: Freezestat
+      signal: frz_stat
+      object_name: frz_stat_{n}
+      demo_object: binary-input,2
+      heartbeat: 10
+
+monitor:
+  - { object: "analog-input,1",   name: MAT,             signal: mat, cov_increment: 0.1 }   # Mode B: read it with a network input
+  - { object: "analog-value,101", name: MAT_ACTUAL,      signal: mat_actual, cov_increment: 0.1 }
+  - { object: "analog-value,102", name: DAMPER_POSITION, signal: dmpr_pos, cov_increment: 0.1 }
+  - { object: "analog-value,103", name: OA_FRACTION,     signal: oa_frac, cov_increment: 0.5 }
+  - { object: "analog-value,104", name: OA_FLOW,         signal: oa_cfm, cov_increment: 50 }
+  - { object: "analog-value,105", name: RA_FLOW,         signal: ra_cfm, cov_increment: 50 }
+  - { object: "analog-value,106", name: EA_FLOW,         signal: ea_cfm, cov_increment: 50 }
+  - { object: "analog-value,107", name: SUPPLY_FLOW,     signal: sa_cfm, cov_increment: 50 }
+  - { object: "analog-value,108", name: MIX_STATIC,      signal: mix_static, cov_increment: 0.01 }
+  - { object: "analog-value,109", name: RETURN_STATIC,   signal: ret_static, cov_increment: 0.01 }
+  - { object: "analog-value,110", name: COIL_COLDEST,    signal: coil_coldest, cov_increment: 0.1 }
+  - { object: "analog-value,111", name: PROCESS_GAIN,    signal: process_gain, cov_increment: 0.01 }
+  - { object: "binary-value,101", name: FAN_STATUS,      signal: sf_status, active_text: Running, inactive_text: Off }
+  - { object: "binary-value,102", name: FREEZESTAT_OK,   signal: frz_stat, active_text: Normal, inactive_text: Tripped }
+
+# --- --demo: the mock controller's PID (direct acting) -----------------------
+demo:
+  setpoint: 55
+  kp: 2.5
+  ti_s: 60
+  td_s: 0
+  interval_s: 1.0
+  reverse: false
+  status_signal: sf_status
+
+# ---------------------------------------------------------------------------
+#  Signals (economizer_mat):
+#    mat mat_actual oat rat sf_status frz_stat dmpr_pos oa_frac oa_cfm ra_cfm
+#    ea_cfm sa_cfm mix_static ret_static coil_coldest process_gain
+#  Inputs:  sf_ss  econ_cmd  loop_sp

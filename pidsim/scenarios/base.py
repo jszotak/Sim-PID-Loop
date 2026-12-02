@@ -33,7 +33,8 @@ class Scenario(EquipmentModel):
     TRUE_SIGNAL: str = ""           # PV without sensor lag / noise, trend field "true"
     TREND_FIELDS: List[tuple] = []  # (trend field, signal) after t, pv, true, sp, out
     TRIP_FIELD: str = ""            # trend field that is False while a safety is tripped (shaded)
-    PEAKS: List[tuple] = []         # (trend field, scores key): highest value since the mark
+    PEAKS: List[tuple] = []         # (trend field, scores key[, "min"]): highest (or lowest) since the mark
+    DIRECT_ACTING: bool = False     # output rises when PV is above setpoint (economizer on MAT)
 
     @classmethod
     def trend_fields(cls) -> List[str]:

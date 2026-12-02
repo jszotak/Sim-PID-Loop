@@ -1,0 +1,21 @@
+# Scenario 3 variant: every damper parallel blade, 10 F. Compare with econ_cold_day.yaml
+# (opposed OA and EA): parallel OA blades do most of their mixing in the first 20-30 %.
+
+scenario: economizer_mat
+template: ../templates/pid_sim_economizer.yaml
+title: Economizer MAT, parallel-blade OA damper (10 F)
+description: >
+  Same unit with parallel-blade OA and EA dampers. Most of the mixing happens in
+  the first 20-30 % of stroke, right where cold-weather control sits.
+
+params:
+  oat_f: 10
+  rat_f: 72
+  oa_blades: parallel
+  ea_blades: parallel
+
+initial:
+  sf_ss: false
+  econ_cmd: 0
+
+timeline: []

@@ -51,7 +51,8 @@ def main() -> int:
         overrides[k] = v
     sc = load_scenario(args.scenario, seed=args.seed, **overrides)
     pid = MockPid(kp=args.kp, ti_s=args.ti, td_s=args.td, interval_s=args.interval, out_min=args.out_min,
-                  anti_windup=not args.no_anti_windup, run_while_disabled=args.pid_before_status)
+                  anti_windup=not args.no_anti_windup, run_while_disabled=args.pid_before_status,
+                  reverse=not getattr(sc, "DIRECT_ACTING", False))
     start = next(d.name for d in sc.INPUTS if d.kind == "binary")          # sf_ss / hwp_ss
     status = {"sf_ss": "sf_status", "hwp_ss": "hwp_status"}[start]
     sc.set_input(start, True)

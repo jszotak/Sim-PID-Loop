@@ -1,6 +1,6 @@
 # Scenario 3: mixed air temperature on the economizer dampers (design)
 
-2 Dec 2026 · Draft for review, no code yet. Numbered review questions are in section 9.
+2 Dec 2026 · Built (see **As built** at the end for measured numbers). Numbered review questions are in section 9.
 Each has a proposed default. Numbers marked *(A)* are assumptions. Gains in section 3
 are estimates from a quick steady-state calculation of the damper and duct pressures.
 Phase 1 measures them, as it did for scenarios 1 and 2.
@@ -145,11 +145,11 @@ One physics module, `pidsim/scenarios/economizer_mat.py`, and the template
 
 | File | What it sets up |
 |---|---|
-| `econ_cold_day.yaml` | OAT 10 °F, parallel blades, averaging element, fan off at reset |
+| `econ_cold_day.yaml` | OAT 10 °F, OA and EA opposed blade, RA parallel (as answered), averaging element, fan off at reset |
 | `econ_mild_day.yaml` | Same unit, OAT 45 °F: retune or not? |
-| `econ_opposed_blades.yaml` | OAT 10 °F, opposed-blade dampers: compare with the cold day |
+| `econ_parallel_blades.yaml` | OAT 10 °F, every damper parallel blade: compare with the cold day |
 | `econ_morning_ramp.yaml` | OAT ramps 5 → 50 °F over 2 h *(A)* (speed it up in demo): watch a fixed tuning go from hunting to sluggish |
-| later, if wanted | single-point sensor, return fan |
+| later, if wanted | single-point sensor |
 
 ## 5. Instructor settings, disturbances and faults
 
@@ -220,7 +220,25 @@ For the page:
 - Separate OA and RA actuators, and a minimum-OA damper section.
 - Wind direction effects on the louver beyond the gust noise.
 
-## 9. Review questions (proposed defaults)
+## 9. Review questions
+
+### Answered (2 Dec 2026)
+
+1. **Dampers:** OA and EA dampers opposed blade, RA damper parallel blade. An EA damper
+   relieves air only if the return plenum is above outdoor pressure, so the build adds a
+   **constant-speed return fan** in place of the draft's "no return fan" (question 4)
+   *(A)*.
+2. **Actuator:** correct. It spring-closes the OA damper on fan stop and on a
+   freezestat trip.
+5. **Conditions:** correct. RAT 72 °F, MAT setpoint 55 °F, cold day at 10 °F OAT.
+10. **No preheat coil in v1:** OK.
+
+The rest were accepted as proposed: 90 s actuator, averaging element with 25 s lag, CV
+10,000 cfm, 38 °F freezestat on the coil face, point names, minimum position and
+enable in the trainee's program, the stratification lesson, the variants, ±0.02 in.
+gusts (changed in the build, see below), and a direct-acting demo PID.
+
+### Original questions (proposed defaults)
 
 1. **Damper blades and authority:** parallel blades by default, opposed blades as a
    variant. Louver and intake 0.15 in. plus 0.05 in. across the open damper at
@@ -259,3 +277,90 @@ For the page:
     noise on a cold day). **Default:** accept.
 13. **Demo mode:** the mock PID runs direct acting, with a tuning chosen in phase 1.
     **Default:** accept.
+
+## As built (2 Dec 2026)
+
+### Code
+
+| Piece | Where |
+|---|---|
+| Physics | `pidsim/scenarios/economizer_mat.py` |
+| Actuator, temperature sensor | moved to `pidsim/physics/actuator.py` and `pidsim/physics/temperature.py` (shared with scenario 2) |
+| Points | `configs/templates/pid_sim_economizer.yaml` |
+| Scenarios | `configs/scenarios/econ_cold_day.yaml`, `econ_mild_day.yaml`, `econ_parallel_blades.yaml` (all parallel, for comparison), `econ_morning_ramp.yaml` (5 → 50 °F over 2 h) |
+| Tests | `tests/test_economizer.py`; switching and the direct-acting demo in `tests/test_bacnet.py` |
+
+### Changes from the draft
+
+- **Return fan and EA damper** (answer 1).
+  - Return fan: 9,000 cfm at 1.0 in.
+  - Return plenum: about +0.1 in. in economizer mode.
+  - EA louver 0.08 in. and EA damper 0.05 in.
+  - With the OA damper shut, the return plenum goes slightly negative and pulls a little
+    air in backwards through the EA damper, as real units do.
+- **Damper sizing.** In the draft's sizing the RA damper had almost no pressure drop, so
+  with a return fan nearly all the air came through RA and the OA fraction stayed tiny
+  until half open. As built, the RA damper carries the balancing drop, as on a balanced
+  mixing box *(A)*:
+  - RA damper: 0.30 in.
+  - OA louver 0.15 in. plus OA damper 0.10 in.
+  - Mixing plenum: about −0.3 in.
+  - Supply airflow stays within 2 % of 10,000 cfm across the stroke.
+- **Noise.** Wind gusts are ±0.008 in. at the louver (the draft's ±0.02 in. swung the
+  real MAT ±1.5 °F). Incomplete mixing is a real temperature fluctuation (8 s eddies)
+  that the element's 25 s lag smooths, not noise added after the sensor. On a cold day
+  MAT wanders about ±0.3-0.5 °F.
+- **Stratification factor 1.0** (the draft had 0.5), and the coil face / freezestat
+  capillary has its own lag:
+  - 10 s with air moving;
+  - 3 min with the fan off, so a reset is refused for a while after a trip.
+
+  Both are *(A)*, chosen so that a brief dip doesn't trip the freezestat but a wound-up
+  or aggressive start on a cold day does (below).
+
+### Measured: steady state (MAT 55 °F, RAT 72 °F)
+
+OA fraction against damper position:
+
+| Damper | 0 % | 10 % | 20 % | 30 % | 40 % | 50 % | 70 % | 100 % |
+|---|---|---|---|---|---|---|---|---|
+| Opposed OA and EA, parallel RA (default) | 4 % | 5 % | 11 % | 19 % | 30 % | 42 % | 66 % | 98 % |
+| All parallel (variant) | 4 % | 17 % | 29 % | 38 % | 47 % | 55 % | 71 % | 98 % |
+
+Damper position for 55 °F and the gain there:
+
+| OAT | Default dampers | All parallel |
+|---|---|---|
+| 0 °F | 34 %, 0.77 °F per 1 % | 15 %, 0.80 °F per 1 % |
+| 10 °F | 38 %, 0.70 | 19 %, 0.66 |
+| 30 °F | 48 %, 0.52 | 32 %, 0.38 |
+| 45 °F | 67 %, 0.31 | 60 %, 0.21 |
+| 50 °F | 80 %, 0.23 | 78 %, 0.18 |
+
+- **Default dampers:** the gain falls about 3.3× from 0 °F to 50 °F OA. The opposed OA
+  blades put cold-weather control in mid-stroke (34-38 %) and keep it fairly smooth.
+- **All parallel:** about 4.4× change, with cold-weather control at 15-19 % open, on the
+  steep part of the curve.
+- The page shows the gain as negative (°F per % of damper): the reminder that the loop
+  is direct acting.
+
+### Measured: closed loop (mock PID, direct acting, 1 s interval, fan started at t = 0)
+
+| Tuning | 45 °F OA | 10 °F OA | 0 °F OA |
+|---|---|---|---|
+| Kp 2 %/°F, Ti 60 s | Slow (about 5 min), holds about ±0.7 °F | Slow, holds about ±1 °F | Slow; coil face stays above 47 °F |
+| Kp 5, Ti 60 | Holds ±0.5 °F, about 1 % overshoot | 10 % overshoot, then ±1 °F | 12 % overshoot; coil face dips to 41 °F |
+| Kp 20, Ti 30 | Holds ±1 °F | Hunts 52-57 °F | Coil face dips to 39 °F |
+| Kp 10-20, Ti 10-30 | Kp 20 / Ti 10 swings 50-61 °F | Kp 20 / Ti 10 swings 43-64 °F | **Freezestat trips on start-up** |
+| PID left running with the fan off (winds to 100 %), then fan start | — | **Trips** | **Trips** |
+
+- Holding the damper too far open trips the freezestat while the averaging element still
+  reads about 47 °F. For example, 55 % at 0 °F trips about 60 s after the start.
+- **Reverse action by mistake:** the dampers shut and MAT sits at return air.
+- **OAT above 55 °F:** the output winds up to 100 %.
+
+### Demo mode
+
+The template's demo PID: direct acting, Kp 2.5, Ti 60 s, 1 s interval, setpoint 55 °F,
+enabled on fan status. Safe on a cold day, and a little slow on purpose.
+

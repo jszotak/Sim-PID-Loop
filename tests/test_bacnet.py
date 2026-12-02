@@ -256,3 +256,22 @@ async def _start_on_converter():
         assert "STM_VLV_CMD" in host.unit().app.objectName
     finally:
         host.close()
+
+
+def test_switch_to_the_economizer_demo_runs_direct_acting():
+    asyncio.run(_econ_switch())
+
+
+async def _econ_switch():
+    host = Host(bench_cfg(speed=10.0), demo=True)
+    unit = host.unit()
+    try:
+        unit.reload(str(ROOT / "configs" / "scenarios" / "econ_mild_day.yaml"))
+        assert "ECON_DMPR_CMD" in unit.app.objectName
+        assert [p.object_name for p in unit.link.points] == ["mat_1", "oat_1", "rat_1", "sf_status_1", "frz_stat_1"]
+        assert host.mocks[0].logics[0].pid.reverse is False
+        await run_host(host, 40.0, until=lambda: unit.model.sim_time > 300)
+        assert unit.model.signals["mat_actual"] == pytest.approx(55.0, abs=2.0)
+        assert unit.model.signals["frz_stat"] is True
+    finally:
+        host.close()

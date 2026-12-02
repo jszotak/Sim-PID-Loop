@@ -86,6 +86,14 @@ Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 
 - Measured: fast gain about 4 °F/%; steady 14-50 °F/% by load. Kp 1 / Ti 60 holds ±1 °F; a normal steam-valve tuning (Kp 5) slams the valve; very low gain wanders.
 - `tools/run_offline.py` works for any scenario (`--out-min` added).
 
+### Scenario 3: economizer mixed air (2 Dec 2026)
+
+- Answers: OA and EA dampers opposed blade, RA parallel; actuator spring-closes the OA damper on fan stop and freezestat; RAT 72 °F, MAT setpoint 55 °F; no preheat; rest accepted. Converter exercise left as it is (no harder default).
+- An EA damper needs a positive return plenum, so the model has a constant-speed return fan; the RA damper carries the balancing drop so the mixing curve is realistic.
+- Two-plenum airflow solve each step, mixing with stratification, averaging element (25 s), freezestat on the coldest point of the coil face, wind gusts, OAT ramp.
+- Measured: gain 0.77 to 0.23 °F/% from 0 °F to 50 °F OA (about 3.3x; 4.4x with all parallel blades). Kp 20 / Ti 30 holds on a mild day and hunts on a cold one; a wound-up or fast cold start trips the freezestat while MAT still reads in the 40s.
+- The loop is direct acting: the demo controller, `run_offline.py` and the page handle that per scenario.
+
 ---
 
 ## 3. Key decisions and why
@@ -120,7 +128,7 @@ Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact 
 ## 4. What is still open
 
 1. **Phase 4: bench test on the real ALC controller.** Per bench PC: `--address`, `--ip-network` (the number WebCTRL uses for that bench's IP network) and `--controller` (placeholder 240001). The controller program has `duct_static_1`, `sf_status_1`, `hi_static_1` as Out_Of_Service inputs. Measure the round trip and adjust write rates.
-2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller. **Scenario 3 chosen: mixed air temperature on the economizer dampers (candidate C).** Design doc `docs/ECONOMIZER_MAT_DESIGN.md`, waiting on review answers (section 9).
+2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller. **Scenario 3 built: mixed air temperature on the economizer dampers** (`docs/ECONOMIZER_MAT_DESIGN.md`, measured numbers in its As built section). Next: bench tests of scenarios 2 and 3 with trainee programs; remaining candidates A (building static), B (DAT on CHW valve), E (chiller minimum flow bypass).
 3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (now 150 s stroke). Overshoot there comes mainly from integral windup.
 4. **Ductwork layout, duct sizes and a real VAV schedule** to replace the CSV pressure drops.
 5. **Variants of scenario 1** (oversized fan, sensor position, ramp times, noisy sensor, box distribution).

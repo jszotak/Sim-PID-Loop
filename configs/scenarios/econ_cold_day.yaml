@@ -1,0 +1,28 @@
+# Scenario 3: mixed air temperature on the economizer dampers (docs/ECONOMIZER_MAT_DESIGN.md)
+#
+# The trainee's controller starts the supply fan (sf_ss) and runs the MAT loop,
+# DIRECT acting: mat_1 (F) in, damper command (0-100 % OA) out. Setpoint 55 F.
+# OA and EA dampers opposed blade, RA parallel blade; the actuator spring-closes
+# the OA damper whenever the fan is off or the freezestat trips.
+# Every value under params is optional; defaults are in pidsim/scenarios/economizer_mat.py.
+
+scenario: economizer_mat
+template: ../templates/pid_sim_economizer.yaml
+title: Economizer MAT, cold day (10 F)
+description: >
+  Mixing box on a 10 F morning, fan off at reset. Large RAT - OAT difference:
+  high gain, noisy mixing, and a freezestat that feels the coldest corner of the
+  coil, not the average.
+
+params:
+  oat_f: 10
+  rat_f: 72
+
+initial:
+  sf_ss: false
+  econ_cmd: 0
+
+timeline: []
+  # examples:
+  # - { at: 600, set_oat: 0 }        # cold snap
+  # - { at: 900, gust_burst: true }  # windy

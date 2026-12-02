@@ -1,0 +1,20 @@
+# Scenario 3, mild day: the same unit and points as econ_cold_day.yaml at 45 F.
+# The gain at the operating point is about a third of the cold day's.
+
+scenario: economizer_mat
+template: ../templates/pid_sim_economizer.yaml
+title: Economizer MAT, mild day (45 F)
+description: >
+  The same mixing box at 45 F outside. Smaller RAT - OAT difference and the
+  dampers further open: about a third of the cold-day gain. Does the cold-day
+  tuning still work?
+
+params:
+  oat_f: 45
+  rat_f: 72
+
+initial:
+  sf_ss: false
+  econ_cmd: 0
+
+timeline: []
