@@ -101,6 +101,7 @@ Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 
 | IP address required on the command line, not in the config | Benches are on their own subnets; one config file runs on every PC. |
 | Work on branch `claude/zealous-mayer-l1yucy` (2 Dec 2026) | Owner's choice for the new account. |
 | New processes: one scenario at a time on PID-SIM-1 (2 Dec 2026) | The instructor picks the scenario and resets; the controller program for that process is loaded for the exercise, rather than every loop running side by side. |
+| One application with on-the-fly selectable scenarios, not a separate application per process (2 Dec 2026) | About 80 % of the program (BACnet, controller writes, trend, scores, page shell) is shared; a second copy would need every fix twice. |
 | New processes follow the same approach: design doc with numbered review questions and defaults, answers, then build (2 Dec 2026) | Same method as phases 1 to 3 and building_simulator. |
 | Batch demand changes clear per-box hand setpoints | "All boxes to X" should mean all boxes; a hand setpoint is a one-off disturbance. |
 
@@ -111,7 +112,7 @@ Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact 
 ## 4. What is still open
 
 1. **Phase 4: bench test on the real ALC controller.** Per bench PC: `--address`, `--ip-network` (the number WebCTRL uses for that bench's IP network) and `--controller` (placeholder 240001). The controller program has `duct_static_1`, `sf_status_1`, `hi_static_1` as Out_Of_Service inputs. Measure the round trip and adjust write rates.
-2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 chosen: HW converter with an oversized steam valve.** Design doc `docs/HW_CONVERTER_DESIGN.md`, waiting on review answers (section 9).
+2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 chosen: HW converter with an oversized steam valve.** Design doc `docs/HW_CONVERTER_DESIGN.md`: first answers in (HWS setpoint 140 °F, 18 % dead band in the valve, 75 s electric actuator, 200 °F high limit); remaining questions open (section 9).
 3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (now 150 s stroke). Overshoot there comes mainly from integral windup.
 4. **Ductwork layout, duct sizes and a real VAV schedule** to replace the CSV pressure drops.
 5. **Variants of scenario 1** (oversized fan, sensor position, ramp times, noisy sensor, box distribution).
