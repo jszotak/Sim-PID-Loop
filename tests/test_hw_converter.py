@@ -211,3 +211,22 @@ def test_scenario_files_load():
     assert sc.TYPE == "hw_converter" and sc.title
     assert sc.inputs["hwp_ss"] is False
     assert sc.steady_hws(28.0, 50) == pytest.approx(215.0, abs=0.3)
+
+
+def test_fast_gain_grows_once_the_return_comes_back():
+    sc = conv(init_temp_f=120.0)
+    sc.set_input("hwp_ss", True)
+    sc.set_input("stm_vlv_cmd", 21.0)
+    sc.step(30)
+    assert 2.0 < sc.signals["process_gain"] < 8.0          # what the loop sees now
+    assert sc.signals["steady_gain"] > 3 * sc.signals["process_gain"]   # after the loop time
+
+
+def test_trend_columns():
+    from pidsim.trend import Trend
+    assert HwConverter.trend_fields()[:5] == ["t", "pv", "true", "sp", "out"]
+    tr = Trend()
+    sc = conv()
+    sc.step(1)
+    tr.record(sc)
+    assert tr.csv_text().splitlines()[0].startswith("t,pv,true,sp,out,stem,hwr,conv")

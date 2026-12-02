@@ -49,6 +49,14 @@ class AhuStartupStatic(Scenario):
     PV = "duct_static"
     OUTPUT = "sf_spd_cmd"
     SETPOINT_INPUT = "loop_sp"
+    PV_UNITS = "in."
+    SCORE_BAND_MIN = 0.05
+    TRUE_SIGNAL = "duct_static_actual"
+    TREND_FIELDS = [("speed", "sf_speed"), ("cfm", "sf_cfm"), ("demand", "vav_demand_cfm"),
+                    ("discharge", "discharge_static"), ("satisfied", "boxes_satisfied"), ("gain", "process_gain"),
+                    ("hs_ok", "hi_static"), ("running", "sf_status")]
+    TRIP_FIELD = "hs_ok"
+    PEAKS = [("discharge", "peak_discharge")]
 
     DEFAULTS: Dict[str, Any] = {
         # fan and unit
@@ -364,6 +372,51 @@ class AhuStartupStatic(Scenario):
         s["boxes_satisfied"] = sum(1 for b in self.boxes if b.satisfied and b.q > 0)
         s["boxes_starved"] = sum(1 for b in self.boxes if b.starved)
         s["process_gain"] = round(self.gain, 4)
+
+    def page_spec(self) -> Dict[str, Any]:
+        return {
+            "pv": {"label": "Static", "units": "in.", "digits": 2},
+            "true_label": "True static",
+            "trip_text": "HIGH STATIC TRIPPED",
+            "panels": [
+                {"id": "cStatic", "title": "Duct static", "units": "in. w.c.", "height": 220, "fixedMin": 0,
+                 "minSpan": 0.5, "digits": 2, "overlay": "pv", "trip": True, "series": [
+                     {"key": "pv", "label": "Static (transmitter)", "color": "--series-1", "width": 2},
+                     {"key": "sp", "label": "Setpoint", "color": "--text-secondary", "width": 1.5, "dash": [6, 4]},
+                     {"key": "true", "label": "True static", "color": "--series-3", "width": 1, "optional": True}]},
+                {"id": "cFan", "title": "Fan", "units": "%", "height": 150, "fixedMin": 0, "fixedMax": 100,
+                 "digits": 1, "ticks": True, "overlay": "out", "series": [
+                     {"key": "out", "label": "Speed command (PID output)", "color": "--series-2", "width": 2, "step": True},
+                     {"key": "speed", "label": "Actual speed", "color": "--series-3", "width": 2}]},
+                {"id": "cFlow", "title": "Airflow", "units": "cfm", "height": 120, "fixedMin": 0, "minSpan": 2000,
+                 "digits": 0, "series": [
+                     {"key": "cfm", "label": "Supply airflow", "color": "--series-1", "width": 2},
+                     {"key": "demand", "label": "VAV demand", "color": "--text-secondary", "width": 1.5, "dash": [6, 4]}]},
+            ],
+            "tip": [["--series-1", "Static", "pv", 3, " in."], ["--text-secondary", "Setpoint", "sp", 2, " in."],
+                    ["--series-3", "True static", "true", 3, " in."], ["--series-2", "Command", "out", 1, " %"],
+                    ["--series-3", "Actual speed", "speed", 1, " %"], ["--series-1", "Airflow", "cfm", 0, " cfm"],
+                    ["--text-secondary", "Demand", "demand", 0, " cfm"], ["", "Discharge", "discharge", 2, " in."],
+                    ["", "Boxes satisfied", "satisfied", 0, ""], ["", "Gain", "gain", 4, " in./%"]],
+            "scores": {"digits": 2, "iae_units": "in.·s", "peaks": [["Peak static", "peak_pv", 2, " in."],
+                                                                    ["Peak discharge", "peak_discharge", 2, " in."]]},
+            "controls": "ahu_startup_static",
+        }
+
+    def tiles(self) -> List[Dict[str, Any]]:
+        s, sp = self.signals, self.loop()["setpoint"]
+        return [
+            {"label": "Duct static", "text": f"{s['duct_static']:.2f} in."},
+            {"label": "Setpoint", "text": "not written" if sp is None else f"{sp:.2f} in."},
+            {"label": "Speed command", "text": f"{float(self.inputs['sf_spd_cmd']):.1f} %"},
+            {"label": "Actual speed", "text": f"{s['sf_speed']:.1f} %"},
+            {"label": "Process gain now", "text": f"{s['process_gain']:.3f} in./%"},
+            {"label": "Boxes satisfied", "text": f"{s['boxes_satisfied']} / {len(self.boxes)}"},
+            {"label": "Fan", "status": {"ok": bool(s["sf_status"]), "good": "Running",
+                                        "bad": "Not proven" if self.inputs["sf_ss"] else "Off",
+                                        "warn": not self.inputs["sf_ss"]}},
+            {"label": "High static switch", "status": {"ok": bool(s["hi_static"]), "good": "Normal", "bad": "Tripped"}},
+        ]
 
     def box_table(self) -> List[Dict[str, Any]]:
         """Per-box state for the page's box strip (ordered as in the duct)."""

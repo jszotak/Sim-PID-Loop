@@ -27,6 +27,30 @@ class Scenario(EquipmentModel):
     OUTPUT: str = ""        # loop output input
     SETPOINT_INPUT: str = ""  # input the controller may write its setpoint to (optional)
 
+    # ----- what the trend and the page show (each scenario fills these in) -----
+    PV_UNITS: str = ""              # for marks and scores, e.g. "in." or "F"
+    SCORE_BAND_MIN: float = 0.05    # smallest settling band, PV units
+    TRUE_SIGNAL: str = ""           # PV without sensor lag / noise, trend field "true"
+    TREND_FIELDS: List[tuple] = []  # (trend field, signal) after t, pv, true, sp, out
+    TRIP_FIELD: str = ""            # trend field that is False while a safety is tripped (shaded)
+    PEAKS: List[tuple] = []         # (trend field, scores key): highest value since the mark
+
+    @classmethod
+    def trend_fields(cls) -> List[str]:
+        return ["t", "pv", "true", "sp", "out"] + [f for f, _ in cls.TREND_FIELDS] + ["cmd"]
+
+    def page_spec(self) -> Dict[str, Any]:
+        """Trend panels, hover rows, score rows and page sections (pidsim/static/index.html)."""
+        return {}
+
+    def tiles(self) -> List[Dict[str, Any]]:
+        """Summary tiles: {label, text} or {label, status: {ok, good, bad, warn}}."""
+        return []
+
+    def side_table(self) -> Optional[Dict[str, Any]]:
+        """A generic table for the page: {title, subtitle, rows: [[label, value], ...]}."""
+        return None
+
     def __init__(self, params: Optional[Dict[str, Any]] = None, seed: Optional[int] = None,
                  timeline: Optional[List[Dict[str, Any]]] = None):
         self.timeline = sorted((dict(e) for e in (timeline or [])), key=lambda e: float(e["at"]))

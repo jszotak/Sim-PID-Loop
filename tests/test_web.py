@@ -6,6 +6,8 @@ import asyncio
 from pathlib import Path
 
 import pytest
+
+from pidsim.scenarios.base import Scenario
 from aiohttp.test_utils import TestClient, TestServer
 
 from pidsim.config import load_host_config
@@ -136,10 +138,14 @@ def test_reset_scenario_whitelist_and_saved_runs():
 def test_setpoint_change_moves_the_mark():
     tr = Trend()
 
-    class M:
+    class M(Scenario):
+        PV, PV_UNITS = "duct_static", "in."
         sim_time = 0.0
         signals = {"duct_static": 1.0}
         sp = 1.5
+
+        def __init__(self):
+            pass
 
         def loop(self):
             return {"pv": 1.0, "output": 50.0, "setpoint": self.sp}

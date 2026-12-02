@@ -228,3 +228,12 @@ def test_hand_setpoint_box_reaches_it():
     sc.apply_event("box_sp", "VAV-5=800")
     hold(sc, 85, 200)
     assert sc.find_box("VAV-5").q == pytest.approx(800, rel=0.06)
+
+
+def test_scenario1_trend_columns_unchanged():
+    from pidsim.trend import Trend
+    tr = Trend()
+    sc = scenario()
+    sc.step(1)
+    tr.record(sc)
+    assert tr.csv_text().splitlines()[0] == "t,pv,true,sp,out,speed,cfm,demand,discharge,satisfied,gain,hs_ok,running,cmd"

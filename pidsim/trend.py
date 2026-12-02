@@ -23,8 +23,7 @@ from .metrics import response_scores
 
 SAMPLE_S = 0.2
 KEEP_S = 30 * 60
-FIELDS = ["t", "pv", "true", "sp", "out", "speed", "cfm", "demand", "discharge", "satisfied", "gain", "hs_ok",
-          "running", "cmd"]
+FIELDS = ["t", "pv", "true", "sp", "out", "cmd"]   # plus each scenario's TREND_FIELDS before "cmd"
 MAX_SAVED = 6
 
 
@@ -38,6 +37,21 @@ class Trend:
         self.saved: List[Dict[str, Any]] = []
         self._cmd_pending = False
         self._last_sp: Optional[float] = None
+        self.fields: List[str] = list(FIELDS)
+        self.pv_units = ""
+        self.band_min = 0.05
+        self.peaks: List[Any] = []
+        self._meta_for: Any = None
+
+    def _meta(self, model) -> None:
+        """What this scenario records (columns, units, settling band, peaks)."""
+        if self._meta_for is type(model):
+            return
+        self._meta_for = type(model)
+        self.fields = model.trend_fields()
+        self.pv_units = model.PV_UNITS
+        self.band_min = model.SCORE_BAND_MIN
+        self.peaks = list(model.PEAKS)
 
     def clear(self) -> None:
         self.samples.clear()
@@ -60,18 +74,19 @@ class Trend:
         self.next_t = (int(t / SAMPLE_S + 1e-6) + 1) * SAMPLE_S
         s = model.signals
         loop = model.loop()
+        self._meta(model)
         sp = loop["setpoint"]
         if sp is not None and self._last_sp is not None and abs(sp - self._last_sp) > 1e-6:
-            self.mark(t, f"setpoint {self._last_sp:g} -> {sp:g} in.")
+            self.mark(t, f"setpoint {self._last_sp:g} -> {sp:g} {self.pv_units}".rstrip())
         self._last_sp = sp
         self.seq += 1
-        self.samples.append({
-            "seq": self.seq, "t": round(t, 2), "pv": s.get("duct_static"), "true": s.get("duct_static_actual"),
-            "sp": sp, "out": round(float(loop["output"] or 0.0), 2), "speed": s.get("sf_speed"),
-            "cfm": s.get("sf_cfm"), "demand": s.get("vav_demand_cfm"), "discharge": s.get("discharge_static"),
-            "satisfied": s.get("boxes_satisfied"), "gain": s.get("process_gain"), "hs_ok": s.get("hi_static"),
-            "running": s.get("sf_status"), "cmd": self._cmd_pending,
-        })
+        row = {"seq": self.seq, "t": round(t, 2), "pv": s.get(model.PV),
+               "true": s.get(model.TRUE_SIGNAL) if model.TRUE_SIGNAL else None,
+               "sp": sp, "out": round(float(loop["output"] or 0.0), 2)}
+        for f, sig in model.TREND_FIELDS:
+            row[f] = s.get(sig)
+        row["cmd"] = self._cmd_pending
+        self.samples.append(row)
         self._cmd_pending = False
 
     def since(self, seq: int) -> List[Dict[str, Any]]:
@@ -90,13 +105,16 @@ class Trend:
             sp = next((x["sp"] for x in reversed(pts) if x["sp"] is not None), None)
         if sp is None or len(pts) < 2:
             return {"setpoint": sp, "mark_t": self.mark_t, "mark": self.mark_label, "scores": None}
-        start_pv = 0.0 if self.mark_label == "reset" else pts[0]["pv"]
-        sc = response_scores([(x["t"], x["pv"]) for x in pts], sp, start_pv=start_pv)
+        start_pv = pts[0]["pv"]
+        sc = response_scores([(x["t"], x["pv"]) for x in pts], sp, start_pv=start_pv, band_min=self.band_min)
         cmd_t = [x["t"] for x in pts if x["cmd"]]
         interval = (cmd_t[-1] - cmd_t[0]) / (len(cmd_t) - 1) if len(cmd_t) > 2 else None
-        return {"setpoint": sp, "mark_t": self.mark_t, "mark": self.mark_label, "duration_s": pts[-1]["t"] - pts[0]["t"],
-                "peak_pv": max(x["pv"] for x in pts), "peak_discharge": max(x["discharge"] for x in pts),
-                "cmd_interval_s": interval, "scores": sc}
+        out = {"setpoint": sp, "mark_t": self.mark_t, "mark": self.mark_label, "duration_s": pts[-1]["t"] - pts[0]["t"],
+               "peak_pv": max(x["pv"] for x in pts), "cmd_interval_s": interval, "scores": sc}
+        for field, key in self.peaks:
+            vals = [x[field] for x in pts if x.get(field) is not None]
+            out[key] = max(vals) if vals else None
+        return out
 
     def save_run(self, name: str) -> Dict[str, Any]:
         pts = self.after_mark()
@@ -110,7 +128,7 @@ class Trend:
 
     def csv_text(self) -> str:
         buf = io.StringIO()
-        w = csv.DictWriter(buf, fieldnames=FIELDS, extrasaction="ignore")
+        w = csv.DictWriter(buf, fieldnames=self.fields, extrasaction="ignore")
         w.writeheader()
         for x in self.samples:
             w.writerow(x)

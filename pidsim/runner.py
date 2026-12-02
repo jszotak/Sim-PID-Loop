@@ -34,7 +34,7 @@ from collections import deque
 from typing import Any, Dict, List, Optional
 
 from . import bacnet_io
-from .config import load_host_config
+from .config import load_host_config, scenario_template, with_template
 from .mockpid import MockPid
 from .scenarios import load_scenario
 from .trend import Trend
@@ -48,15 +48,17 @@ class UnitSim:
     """One bench device: a scenario's physics + its own BACnet device."""
 
     def __init__(self, inst: Dict[str, Any], host: "Host"):
-        self.cfg = inst
+        self.host = host
         self.name = inst["name"]
         self.scenario_path = inst["scenario"]
+        tpl = scenario_template(self.scenario_path)
+        self.cfg = with_template(inst, tpl) if tpl and tpl != inst.get("_template") else inst
         self.model = load_scenario(self.scenario_path, seed=inst.get("seed"))
-        self.app = bacnet_io.build_node(inst, host.vlan_name, host.virtual_network)
-        self.commands, self.params = bacnet_io.add_command_points(self.app, self.model, inst.get("commands"))
-        self.monitors = bacnet_io.add_monitor_points(self.app, self.model, inst.get("monitor"))
+        self.app = bacnet_io.build_node(self.cfg, host.vlan_name, host.virtual_network)
+        self.commands, self.params = bacnet_io.add_command_points(self.app, self.model, self.cfg.get("commands"))
+        self.monitors = bacnet_io.add_monitor_points(self.app, self.model, self.cfg.get("monitor"))
         self.link = bacnet_io.ControllerLink.from_config(
-            self.app, self.model, inst.get("controller") or {}, host.directory, host.ip_network)
+            self.app, self.model, self.cfg.get("controller") or {}, host.directory, host.ip_network)
         self.address = f"{host.virtual_network}:{inst['mac']}"
         self.events: deque = deque(maxlen=200)
         self._watch: Dict[str, Any] = {}
@@ -75,11 +77,39 @@ class UnitSim:
         """Reset the physics (optionally to another scenario). BACnet objects stay; their model changes."""
         if scenario_path:
             self.scenario_path = scenario_path
-        self.model = load_scenario(self.scenario_path, seed=self.cfg.get("seed"))
-        self.link.model = self.model
+        model = load_scenario(self.scenario_path, seed=self.cfg.get("seed"))
+        tpl = scenario_template(self.scenario_path)
+        self.model = model
+        self.link.model = model
+        if tpl and tpl != self.cfg.get("_template"):
+            self._swap_points(tpl)
         self._seen_events = 0
+        self._watch = {}
         self.trend.clear()
+        self.trend._meta_for = None
         self.event(f"scenario reset: {getattr(self.model, 'title', self.model.TYPE)}")
+
+    def _swap_points(self, template_path: str) -> None:
+        """
+        The new scenario needs other points: replace the device's command and
+        monitor objects and the controller writes. The device instance, its
+        address and the controller it writes to stay the same.
+        """
+        old = [bacnet_io.objid_text(c.objid) for c in self.commands]
+        for pt in list(self.commands) + list(self.params) + list(self.monitors):
+            self.app.delete_object(pt.obj)
+        self.cfg = with_template(self.cfg, template_path)
+        self.commands, self.params = bacnet_io.add_command_points(self.app, self.model, self.cfg.get("commands"))
+        self.monitors = bacnet_io.add_monitor_points(self.app, self.model, self.cfg.get("monitor"))
+        fresh = bacnet_io.ControllerLink.from_config(
+            self.app, self.model, self.cfg.get("controller") or {}, self.host.directory, self.host.ip_network)
+        self.link.points = fresh.points
+        self.link.min_interval, self.link.tick_s = fresh.min_interval, fresh.tick_s
+        self.host.directory.invalidate(self.link.device_instance)
+        self.last_cmd_write = None
+        self.event(f"points changed for this scenario: {', '.join(c.name for c in self.commands)}; "
+                   f"writes {', '.join(p.object_name or p.name for p in self.link.points)} (was {', '.join(old)})")
+        self.host.sync_demo(self)
 
     def step(self, dt: float) -> None:
         bacnet_io.read_commands(self.model, self.commands, self.params)
@@ -116,7 +146,10 @@ class UnitSim:
     def state(self) -> Dict[str, Any]:
         m = self.model
         return {
-            "unit": {"name": self.name, "scenario": getattr(m, "title", m.TYPE), "description": m.DESCRIPTION,
+            "page": {**m.page_spec(), "trip_field": m.TRIP_FIELD},
+            "tiles": m.tiles(),
+            "table": m.side_table(),
+            "unit": {"name": self.name, "type": m.TYPE, "scenario": getattr(m, "title", m.TYPE), "description": m.DESCRIPTION,
                      "device_instance": int(self.cfg["device_instance"]), "address": self.address,
                      "sim_time": round(m.sim_time, 2)},
             "loop": m.loop(),
@@ -181,18 +214,32 @@ class Host:
             dev = unit.link.device_instance or 240000 + int(unit.cfg["mac"])
             port = bacnet_io.virtual_port(1, DEMO_LAN, self.ip_network, 0x10 + i)
             mock = MockController(dev, port, name=f"CTRL-DEMO-{dev}")
-            for pt in unit.link.points:
-                mock.add_point(pt.object_name, pt.demo_object, unit.model.signal_def(pt.signal).units)
-            d = unit.cfg.get("demo") or {}
-            pid = MockPid(kp=float(d.get("kp", 60)), ti_s=float(d.get("ti_s", 30)), td_s=float(d.get("td_s", 0)),
-                          interval_s=float(d.get("interval_s", 1.0)))
-            mock.period = pid.interval_s / self.speed
-            names = {pt.signal: pt.object_name for pt in unit.link.points if pt.object_name}
-            mock.logics.append(PidDemoLogic(mock, int(unit.cfg["device_instance"]), float(d.get("setpoint", 1.5)),
-                                            pid, pv_object=names.get(unit.model.PV, unit.model.PV),
-                                            status_object=names.get("sf_status", "sf_status"), label=unit.name))
+            mock.unit = unit
             mocks.append(mock)
+            self._demo_logic(mock, unit)
         return mocks
+
+    def sync_demo(self, unit: "UnitSim") -> None:
+        """After a scenario switch: the demo controller gets the new points and PID settings."""
+        for mock in self.mocks:
+            if getattr(mock, "unit", None) is unit:
+                self._demo_logic(mock, unit)
+
+    def _demo_logic(self, mock, unit: "UnitSim") -> None:
+        from .mockalc import PidDemoLogic
+
+        for pt in unit.link.points:
+            mock.add_point(pt.object_name, pt.demo_object, unit.model.signal_def(pt.signal).units)
+        d = unit.cfg.get("demo") or {}
+        pid = MockPid(kp=float(d.get("kp", 60)), ti_s=float(d.get("ti_s", 30)), td_s=float(d.get("td_s", 0)),
+                      interval_s=float(d.get("interval_s", 1.0)), out_min=float(d.get("out_min", 0.0)))
+        pid.reset()
+        mock.period = pid.interval_s / self.speed
+        names = {pt.signal: pt.object_name for pt in unit.link.points if pt.object_name}
+        status = d.get("status_signal", "sf_status")
+        mock.logics[:] = [PidDemoLogic(mock, int(unit.cfg["device_instance"]), float(d.get("setpoint", 1.5)),
+                                       pid, pv_object=names.get(unit.model.PV, unit.model.PV),
+                                       status_object=names.get(status, status), label=unit.name)]
 
     async def announce(self) -> None:
         try:

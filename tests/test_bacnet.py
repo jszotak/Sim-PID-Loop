@@ -208,3 +208,51 @@ def test_missing_scenario_is_a_config_error(tmp_path):
             load_host_config(str(p))
     finally:
         p.unlink()
+
+
+def test_switching_scenario_swaps_the_points():
+    """Reset to the HW converter: same device, new object names, new controller writes; and back."""
+    asyncio.run(_switch_test())
+
+
+async def _switch_test():
+    host = Host(bench_cfg(speed=10.0), demo=True)
+    unit = host.unit()
+    conv = str(ROOT / "configs" / "scenarios" / "hw_converter_oversized.yaml")
+    try:
+        await run_host(host, 1.0)
+        unit.reload(conv)
+        assert unit.model.TYPE == "hw_converter"
+        names = sorted(c.name for c in unit.commands)
+        assert names == ["HWP_SS", "LOOP_SP", "STM_VLV_CMD"]
+        assert "SF_SS" not in unit.app.objectName and "HWP_SS" in unit.app.objectName
+        assert [p.object_name for p in unit.link.points] == ["hws_1", "hwr_1", "hwp_status_1", "hws_hi_lim_1"]
+        assert unit.cfg["controller"]["device_instance"] == 240001
+        mock = host.mocks[0]
+        # the demo controller's PID (Kp 1, Ti 60 s, output low limit 17 %) brings HWS to 140 F
+        await run_host(host, 60.0, until=lambda: unit.model.sim_time > 420)
+        assert unit.model.inputs["hwp_ss"] is True
+        assert mock.value("hws_1") == pytest.approx(unit.model.signals["hws"], abs=0.5)
+        assert unit.model.signals["hws"] == pytest.approx(140.0, abs=3.0)
+        assert unit.model.inputs["stm_vlv_cmd"] >= 17.0
+        # back to scenario 1: the original points return
+        unit.reload(str(ROOT / "configs" / "scenarios" / "ahu_startup_static.yaml"))
+        assert "SF_SS" in unit.app.objectName and "HWP_SS" not in unit.app.objectName
+        assert [p.object_name for p in unit.link.points] == ["duct_static_1", "sf_status_1", "hi_static_1"]
+    finally:
+        host.close()
+
+
+def test_host_can_start_on_the_converter_scenario():
+    asyncio.run(_start_on_converter())
+
+
+async def _start_on_converter():
+    cfg = bench_cfg()
+    cfg["instances"][0]["scenario"] = str(ROOT / "configs" / "scenarios" / "hw_converter_right_sized.yaml")
+    host = Host(cfg, demo=True, demo_controllers=False)
+    try:
+        assert host.unit().model.TYPE == "hw_converter"
+        assert "STM_VLV_CMD" in host.unit().app.objectName
+    finally:
+        host.close()

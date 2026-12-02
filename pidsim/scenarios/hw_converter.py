@@ -105,6 +105,12 @@ class HwConverter(Scenario):
     SETPOINT_INPUT = "loop_sp"
     PV_UNITS = "F"
     SCORE_BAND_MIN = 1.0
+    TRUE_SIGNAL = "hws_actual"
+    TREND_FIELDS = [("stem", "stem_pos"), ("hwr", "hwr"), ("conv", "conv_temp"), ("heat", "heat_mbh"),
+                    ("load", "load_mbh"), ("steam", "steam_lbh"), ("shell", "shell_psig"), ("gpm", "hw_gpm"),
+                    ("gain", "process_gain"), ("sgain", "steady_gain"), ("hl_ok", "hws_hi_lim"), ("running", "hwp_status")]
+    TRIP_FIELD = "hl_ok"
+    PEAKS = [("conv", "peak_conv")]
 
     DEFAULTS: Dict[str, Any] = {
         # building and loop
@@ -176,7 +182,9 @@ class HwConverter(Scenario):
                   "Converter shell pressure, psig (negative = vacuum)", 0.0),
         SignalDef("hw_gpm", "analog", "usGallonsPerMinute", "HW flow", 0.0),
         SignalDef("process_gain", "analog", "noUnits",
-                  "Steady HWS change per 1 % of valve command right now (F/%)", 0.0),
+                  "HWS change per 1 % of valve right now, return water as it is (F/%)", 0.0),
+        SignalDef("steady_gain", "analog", "noUnits",
+                  "HWS change per 1 % of valve once the return water comes back around (F/%)", 0.0),
     ]
     FAULTS = [
         FaultDef("pump_trip", "HW pump trips (status off, no flow)", "Pump"),
@@ -214,7 +222,9 @@ class HwConverter(Scenario):
         self.dip_left = 0.0
         self.dip_psig = 0.0
         self.gain = 0.0
+        self.steady_gain = 0.0
         self._gain_timer = 0.0
+        self._steady_timer = 0.0
         self.hws_sensor = TempSensor(p["well_lag_s"], p["sensor_noise_f"], self.rng, t0)
         self.hwr_sensor = TempSensor(p["well_lag_s"], 0.0, self.rng, t0)
 
@@ -289,14 +299,31 @@ class HwConverter(Scenario):
                 hi = mid
         return math.exp(0.5 * (lo + hi))
 
+    def converter_out(self, stem_pct: float, t_in: float, gpm: float, ua: float, p1: float) -> float:
+        """Converter outlet once its own water settles, with the return water as it is now."""
+        cv_eff = self.valve.cv_at(stem_pct)
+        m = BTUH_PER_GPM_F * gpm
+        if cv_eff <= 0.0 or m <= 0.0 or t_in >= tsat(p1):
+            return t_in
+        return _bisect(lambda tc: self.shell(cv_eff, p1, ua, tc)[0] - m * (tc - t_in), t_in, tsat(p1), 40)
+
     def _process_gain(self) -> float:
+        """
+        F of HWS per 1 % of valve right now: the converter's response with the
+        return water as it is (what the loop sees before the return comes back).
+        """
+        if self.gpm < 0.1 * self.p["hw_gpm"]:
+            return 0.0
+        x, kw = self.act.stem, (self.ret.out, self.gpm, self.p["ua_btuh_f"] * self.trap, self.p1)
+        return self.converter_out(min(100.0, x + 0.5), *kw) - self.converter_out(max(0.0, x - 0.5), *kw)
+
+    def _steady_gain(self) -> float:
         if self.gpm < 0.1 * self.p["hw_gpm"]:
             return 0.0
         x = self.act.stem
         kw = dict(steam_psig=self.p1 - PSIA_ATM, ua=self.p["ua_btuh_f"] * self.trap, gpm=self.gpm)
-        a = self.steady_hws(x, self.p["load_pct"], **kw)
-        b = self.steady_hws(min(100.0, x + 1.0), self.p["load_pct"], **kw)
-        return b - a
+        return (self.steady_hws(min(100.0, x + 0.5), self.p["load_pct"], **kw)
+                - self.steady_hws(max(0.0, x - 0.5), self.p["load_pct"], **kw))
 
     # ----- actions ---------------------------------------------------------------
 
@@ -371,6 +398,10 @@ class HwConverter(Scenario):
         if self._gain_timer <= 0.0:
             self._gain_timer = 1.0
             self.gain = self._process_gain()
+        self._steady_timer -= h
+        if self._steady_timer <= 0.0:
+            self._steady_timer = 5.0
+            self.steady_gain = self._steady_gain()
 
     def _publish(self) -> None:
         s = self.signals
@@ -387,6 +418,74 @@ class HwConverter(Scenario):
         s["shell_psig"] = round(psig(self.p_shell), 2)
         s["hw_gpm"] = round(self.gpm, 1)
         s["process_gain"] = round(self.gain, 2)
+        s["steady_gain"] = round(self.steady_gain, 2)
+
+    def page_spec(self) -> Dict[str, Any]:
+        dead = self.valve.dead_pct
+        return {
+            "pv": {"label": "HWS", "units": "°F", "digits": 1},
+            "true_label": "True HWS",
+            "trip_text": "HIGH LIMIT TRIPPED",
+            "panels": [
+                {"id": "cHws", "title": "HW supply", "units": "°F", "height": 220, "minSpan": 20, "digits": 1,
+                 "overlay": "pv", "trip": True, "series": [
+                     {"key": "pv", "label": "HWS (sensor)", "color": "--series-1", "width": 2},
+                     {"key": "sp", "label": "Setpoint", "color": "--text-secondary", "width": 1.5, "dash": [6, 4]},
+                     {"key": "hwr", "label": "HWR", "color": "--series-3", "width": 1.5},
+                     {"key": "true", "label": "True HWS", "color": "--series-7", "width": 1, "optional": True}]},
+                {"id": "cValve", "title": "Steam valve", "units": "%", "height": 150, "fixedMin": 0, "fixedMax": 100,
+                 "digits": 1, "ticks": True, "overlay": "out", "band": [0, dead] if dead > 0 else None,
+                 "band_label": f"No steam below {dead:g} %", "series": [
+                     {"key": "out", "label": "Valve command (PID output)", "color": "--series-2", "width": 2, "step": True},
+                     {"key": "stem", "label": "Stem position", "color": "--series-3", "width": 2}]},
+                {"id": "cHeat", "title": "Heat", "units": "MBH", "height": 120, "fixedMin": 0, "minSpan": 500,
+                 "digits": 0, "series": [
+                     {"key": "heat", "label": "Converter to water", "color": "--series-1", "width": 2},
+                     {"key": "load", "label": "Building load", "color": "--text-secondary", "width": 1.5, "dash": [6, 4]}]},
+            ],
+            "tip": [["--series-1", "HWS", "pv", 1, " °F"], ["--text-secondary", "Setpoint", "sp", 1, " °F"],
+                    ["--series-3", "HWR", "hwr", 1, " °F"], ["", "Converter water", "conv", 1, " °F"],
+                    ["--series-2", "Command", "out", 1, " %"], ["--series-3", "Stem", "stem", 1, " %"],
+                    ["--series-1", "Heat", "heat", 0, " MBH"], ["--text-secondary", "Load", "load", 0, " MBH"],
+                    ["", "Steam", "steam", 0, " lb/h"], ["", "Shell", "shell", 2, " psig"],
+                    ["", "Flow", "gpm", 0, " gpm"], ["", "Gain now", "gain", 1, " °F/%"],
+                    ["", "Gain, steady", "sgain", 1, " °F/%"]],
+            "scores": {"digits": 1, "iae_units": "°F·s", "peaks": [["Peak HWS", "peak_pv", 1, " °F"],
+                                                                  ["Peak converter water", "peak_conv", 1, " °F"]]},
+            "controls": "hw_converter",
+        }
+
+    def tiles(self) -> List[Dict[str, Any]]:
+        s, sp = self.signals, self.loop()["setpoint"]
+        sh = s["shell_psig"]
+        return [
+            {"label": "HW supply", "text": f"{s['hws']:.1f} °F"},
+            {"label": "Setpoint", "text": "not written" if sp is None else f"{sp:.1f} °F"},
+            {"label": "Valve command", "text": f"{float(self.inputs['stm_vlv_cmd']):.1f} %"},
+            {"label": "Stem position", "text": f"{s['stem_pos']:.1f} %"},
+            {"label": "Process gain now", "text": f"{s['process_gain']:.1f} °F/%"},
+            {"label": "Shell pressure", "text": f"{sh:.1f} psig" if sh >= 0 else f"{-sh * 2.036:.1f} in. Hg vac"},
+            {"label": "HW pump", "status": {"ok": bool(s["hwp_status"]), "good": "Running",
+                                            "bad": "Not proven" if self.inputs["hwp_ss"] else "Off",
+                                            "warn": not self.inputs["hwp_ss"]}},
+            {"label": "High limit", "status": {"ok": bool(s["hws_hi_lim"]), "good": "Normal", "bad": "Tripped"}},
+        ]
+
+    def side_table(self) -> Dict[str, Any]:
+        s, i = self.signals, self.info()
+        return {"title": "Converter", "subtitle": "steam side and loop", "rows": [
+            ["Steam supply", f"{i['steam_psig']:.1f} psig" + (f" (dip, {i['dip_left']:.0f} s left)" if i["dip_left"] else "")],
+            ["Steam flow", f"{s['steam_lbh']:.0f} lb/h"],
+            ["Heat to water", f"{s['heat_mbh']:.0f} MBH"],
+            ["Building load", f"{s['load_mbh']:.0f} MBH ({self.p['load_pct']:.0f} %)"],
+            ["Converter water", f"{s['conv_temp']:.1f} °F (high limit {self.p['hl_setpoint_f']:.0f} °F)"],
+            ["HW return", f"{s['hwr']:.1f} °F"],
+            ["HW flow", f"{s['hw_gpm']:.0f} gpm"],
+            ["Gain now / steady", f"{s['process_gain']:.1f} / {s['steady_gain']:.1f} °F per 1 % "
+                                  "(steady: once the return water comes back around)"],
+            ["Valve", f"Cv {i['cv']:.0f} at full stroke; no steam below {i['dead_pct']:g} %"],
+            ["Tube surface", "flooded (trap failed)" if i["trap"] < 0.95 else "normal"],
+        ]}
 
     def info(self) -> Dict[str, Any]:
         """Converter facts for the page."""
