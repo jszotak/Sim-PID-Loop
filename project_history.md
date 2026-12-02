@@ -108,6 +108,13 @@ Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 
 - Building as one implicitly-solved pressure node: OA in, exhaust, relief fan (curve, backdraft damper: no air below about 25 % speed), envelope leakage (Q = C·|P|^0.65), wind at the reference port and a third of it at the envelope.
 - Measured: 0.002 in. per 1 % of relief speed (leaky), about 2x tight. Kp 1,000 / Ti 10 chatters the fan (430 % travel per minute) in the wind; Kp 200 / Ti 30 holds; 5 s transmitter damping cuts fan travel 3x.
 
+### Scenario 6: DAT on a chilled water valve (2 Dec 2026)
+
+- Answers: 2-way valve only; simplified wet coil; rest accepted.
+- 12-segment counterflow coil, each segment water plus metal, plug flow; wet or dry per segment (enthalpy toward saturation at the node); UA calibrated to the design point; modified equal-percentage valve with authority 0.5.
+- Measured: gain 0.19 → 0.35 °F/% from 10,000 to 3,000 cfm on a humid day (0.20 → 0.67 dry); the cold-water front takes 40 s to 4.5 min to cross the coil. Same tuning overshoots about 3x at low load; derivative cuts the low-load overshoot 24 % → 3 % but kicks the valve on sensor noise.
+- `tools/run_offline.py` fixed for scenarios with "lowest" score peaks; `tests/test_tools.py` now runs it on every scenario file.
+
 ---
 
 ## 3. Key decisions and why
@@ -142,7 +149,7 @@ Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact 
 ## 4. What is still open
 
 1. **Phase 4: bench test on the real ALC controller.** Per bench PC: `--address`, `--ip-network` (the number WebCTRL uses for that bench's IP network) and `--controller` (placeholder 240001). The controller program has `duct_static_1`, `sf_status_1`, `hi_static_1` as Out_Of_Service inputs. Measure the round trip and adjust write rates.
-2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller. **Scenario 3 built: mixed air temperature on the economizer dampers** (`docs/ECONOMIZER_MAT_DESIGN.md`, measured numbers in its As built section). Next: bench tests of scenarios 2 and 3 with trainee programs; remaining candidates A (building static), B (DAT on CHW valve). **Scenario 4 built: chiller minimum flow bypass** (`docs/MIN_FLOW_BYPASS_DESIGN.md`, measured numbers in its As built section). **Scenario 5 built: building static pressure on the relief fan** (`docs/BUILDING_STATIC_DESIGN.md`). **Scenario 6 chosen: DAT on a CHW valve (candidate B).** Design doc `docs/DAT_CHW_VALVE_DESIGN.md`, waiting on review answers (section 9). Next after that: bench tests of scenarios 2-6 with trainee programs.
+2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller. **Scenario 3 built: mixed air temperature on the economizer dampers** (`docs/ECONOMIZER_MAT_DESIGN.md`, measured numbers in its As built section). Next: bench tests of scenarios 2 and 3 with trainee programs; remaining candidates A (building static), B (DAT on CHW valve). **Scenario 4 built: chiller minimum flow bypass** (`docs/MIN_FLOW_BYPASS_DESIGN.md`, measured numbers in its As built section). **Scenario 5 built: building static pressure on the relief fan** (`docs/BUILDING_STATIC_DESIGN.md`). **Scenario 6 built: DAT on a CHW valve** (`docs/DAT_CHW_VALVE_DESIGN.md`). All six candidates are built. Next: bench tests of scenarios 2-6 with trainee programs on the ALC controller.
 3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (now 150 s stroke). Overshoot there comes mainly from integral windup.
 4. **Ductwork layout, duct sizes and a real VAV schedule** to replace the CSV pressure drops.
 5. **Variants of scenario 1** (oversized fan, sensor position, ramp times, noisy sensor, box distribution).

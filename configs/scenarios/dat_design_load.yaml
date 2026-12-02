@@ -1,0 +1,26 @@
+# Scenario 6: discharge air temperature on a chilled water valve (docs/DAT_CHW_VALVE_DESIGN.md)
+#
+# The trainee's controller starts the supply fan (sf_ss) and runs the DAT loop, DIRECT
+# acting: dat_1 (F) in, CHW valve command (0-100 %) out. Setpoint 55 F.
+# The AHU's airflow and mixed air run inside the simulator. Wet coil (78 F, 60 F dew point).
+# Every value under params is optional; defaults are in pidsim/scenarios/dat_chw_valve.py.
+
+scenario: dat_chw_valve
+template: ../templates/pid_sim_dat.yaml
+title: DAT on the CHW valve, design load
+description: >
+  10,000 cfm of 78 F mixed air on a humid day, 44 F chilled water, fan off at
+  reset. The water takes about 40 s to work through the coil at design flow.
+  Tune it here.
+
+params:
+  sa_cfm: 10000
+  mat_f: 78
+  mat_dp_f: 60
+  chws_f: 44
+
+initial:
+  sf_ss: false
+  chw_cmd: 0
+
+timeline: []

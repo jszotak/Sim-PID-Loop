@@ -316,3 +316,21 @@ async def _bldg_switch():
         assert unit.model.signals["bldg_static_actual"] == pytest.approx(0.05, abs=0.04)
     finally:
         host.close()
+
+
+def test_switch_to_dat_demo_holds_setpoint():
+    asyncio.run(_dat_switch())
+
+
+async def _dat_switch():
+    host = Host(bench_cfg(speed=10.0), demo=True)
+    unit = host.unit()
+    try:
+        unit.reload(str(ROOT / "configs" / "scenarios" / "dat_design_load.yaml"))
+        assert "CHW_VLV_CMD" in unit.app.objectName
+        assert [p.object_name for p in unit.link.points] == ["dat_1", "mat_1", "sf_status_1", "sa_cfm_1", "chws_temp_1"]
+        assert host.mocks[0].logics[0].pid.reverse is False
+        await run_host(host, 50.0, until=lambda: unit.model.sim_time > 420)
+        assert unit.model.signals["dat_actual"] == pytest.approx(55.0, abs=1.0)
+    finally:
+        host.close()

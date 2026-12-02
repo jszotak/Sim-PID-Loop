@@ -255,6 +255,27 @@ label.chk { display: inline-flex; gap: 5px; align-items: center; }
       <button id="bGustBtn">Gusty (2 min)</button>
     </div>
     </div>
+    <div data-controls="dat_chw_valve" hidden>
+    <div class="row-form">
+      <span>Airflow to</span>
+      <input type="number" id="dCfm" min="0" max="12000" step="500" style="width:80px"> <span class="muted">cfm over</span>
+      <input type="number" id="dCfmS" min="0" max="3600" step="60" value="300" style="width:60px"> <span class="muted">s</span>
+      <button id="dCfmBtn">Ramp</button>
+    </div>
+    <div class="row-form">
+      <span>MAT</span>
+      <input type="number" id="dMat" min="50" max="100" step="1" style="width:56px"> <span class="muted">°F</span>
+      <button id="dMatBtn">Apply</button>
+      <span>CHWS</span>
+      <input type="number" id="dChws" min="36" max="60" step="1" style="width:56px"> <span class="muted">°F</span>
+      <button id="dChwsBtn">Apply</button>
+    </div>
+    <div class="row-form">
+      <span>CHW DP</span>
+      <input type="number" id="dDp" min="0" max="30" step="1" style="width:56px"> <span class="muted">psi</span>
+      <button id="dDpBtn">Apply</button>
+    </div>
+    </div>
     <div data-controls="hw_converter" hidden>
     <div class="row-form">
       <span>Building load</span>
@@ -564,6 +585,12 @@ async function pollState() {
   if (st.params.dp_sp_psi !== undefined && document.activeElement !== $("dpSp")) $("dpSp").value = st.params.dp_sp_psi;
   if (st.params.dp_sp_psi !== undefined && document.activeElement !== $("bLoad")) $("bLoad").value = Number(st.params.load_pct).toFixed(0);
   if (st.params.sa_cfm !== undefined && document.activeElement !== $("saIn")) $("saIn").value = Number(st.params.sa_cfm).toFixed(0);
+  if (st.params.chws_f !== undefined) {
+    if (document.activeElement !== $("dCfm")) $("dCfm").value = Number(st.params.sa_cfm).toFixed(0);
+    if (document.activeElement !== $("dMat")) $("dMat").value = st.params.mat_f;
+    if (document.activeElement !== $("dChws")) $("dChws").value = st.params.chws_f;
+    if (document.activeElement !== $("dDp")) $("dDp").value = st.params.dp_psi;
+  }
   if (st.params.oat_f !== undefined && document.activeElement !== $("oatIn")) $("oatIn").value = Number(st.params.oat_f).toFixed(1);
   if (st.params.rat_f !== undefined && document.activeElement !== $("ratIn")) $("ratIn").value = st.params.rat_f;
   $("tableSection").hidden = !st.table;
@@ -716,6 +743,10 @@ $("hsResetBtn").addEventListener("click", () => post("/api/action", { name: "hs_
 $("loadBtn").addEventListener("click", () => post("/api/action", { name: "set_load", value: Number($("load").value) }));
 $("dipBtn").addEventListener("click", () => post("/api/action", { name: "steam_dip", value: Number($("dipPsig").value) }));
 $("hlResetBtn").addEventListener("click", () => post("/api/action", { name: "hl_reset" }));
+$("dCfmBtn").addEventListener("click", () => post("/api/action", { name: "airflow_ramp", value: { to: Number($("dCfm").value), s: Number($("dCfmS").value) } }));
+$("dMatBtn").addEventListener("click", () => post("/api/action", { name: "set_mat", value: Number($("dMat").value) }));
+$("dChwsBtn").addEventListener("click", () => post("/api/action", { name: "set_chws", value: Number($("dChws").value) }));
+$("dDpBtn").addEventListener("click", () => post("/api/action", { name: "set_dp", value: Number($("dDp").value) }));
 $("econBtn").addEventListener("click", () => post("/api/action", { name: "econ_to", value: Number($("econTo").value) }));
 $("saBtn").addEventListener("click", () => post("/api/action", { name: "set_sa", value: Number($("saIn").value) }));
 $("doorsBtn").addEventListener("click", () => post("/api/action", { name: "doors", value: true }));

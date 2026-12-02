@@ -1,6 +1,6 @@
 # Scenario 6: discharge air temperature on a chilled water valve (design)
 
-2 Dec 2026 · Draft for review, no code yet. Numbered review questions are in section 9.
+2 Dec 2026 · Built (see **As built** at the end for measured numbers). Numbered review questions are in section 9.
 Each has a proposed default. Numbers marked *(A)* are assumptions. Gains and delays in
 section 3 are estimates from a quick dry-coil calculation. Phase 1 measures them.
 
@@ -184,7 +184,16 @@ For the page:
 - 3-way valves (question 1).
 - Duct static and fan control (scenario 1 covers that).
 
-## 9. Review questions (proposed defaults)
+## 9. Review questions
+
+### Answered (2 Dec 2026)
+
+1. **Valve:** 2-way only, as proposed.
+3. **Wet coil:** yes, the simplified wet coil.
+
+The rest were accepted as proposed.
+
+### Original questions (proposed defaults)
 
 1. **Valve:** 2-way equal percentage, authority 0.5, about 100 gpm wide open (design
    about 75 % open), 90 s stroke. **Default:** accept. Do you want a 3-way valve
@@ -217,3 +226,78 @@ For the page:
    phase 1. **Default:** accept.
 10. **Low limit:** no freeze or low-DAT safety in v1 (a CHW coil can't freeze the air
     below the water temperature). **Default:** accept.
+
+## As built (2 Dec 2026)
+
+### Code
+
+| Piece | Where |
+|---|---|
+| Physics | `pidsim/scenarios/dat_chw_valve.py` (12-segment counterflow coil, each segment its tube water plus fin/tube metal, plug flow; wet or dry per segment; equal-percentage valve with authority) |
+| Psychrometrics | `pidsim/physics/psychro.py` |
+| Points | `configs/templates/pid_sim_dat.yaml` |
+| Scenarios | `dat_design_load.yaml`, `dat_low_load.yaml`, `dat_airflow_turndown.yaml`, `dat_chws_upset.yaml` |
+| Tests | `tests/test_dat_chw.py`; switching and the demo in `tests/test_bacnet.py`; `tests/test_tools.py` runs `run_offline.py` on every scenario file |
+
+### Changes from the draft
+
+- **Wet coil** (answer 3): per segment, dry when the node is above the air's dew point.
+  Below it, the air's enthalpy moves toward saturation at the node temperature (Lewis
+  number 1).
+- **The coil's UA is calibrated at reset** so the design point holds: 10,000 cfm,
+  78 °F with a 60 °F dew point, 44 °F water, 50 gpm, 55 °F. At design: 384 MBH, of which
+  248 sensible, with CHW return at 59.4 °F.
+- **Coil metal:** 150 Btu/°F *(A)*. The cold-water front moves through the coil at
+  (water + metal) ÷ flow, slower than the water itself: about 40 s at design.
+- **There is no pure dead time.** In counterflow, the chilled water enters at the
+  air-leaving face, so the first rows answer a valve move within seconds. The rest of
+  the change comes as the front works through. So it behaves as a short delay plus a
+  lag that grows at low flow, not as a clean dead time.
+- **The equal-percentage valve uses the modified form** (R^(x−1) − (1−x)/R), so it
+  closes smoothly to zero instead of jumping to 2 % flow off the seat.
+- **The latent load softens the low-load gain.** On a humid day the gain rises about
+  1.8× from design to 3,000 cfm. With dry entering air it rises about 3.4×. The draft's
+  6× was a dry-coil estimate.
+
+### Measured: steady state (MAT 78 °F, 60 °F dew point, 44 °F water, DAT 55 °F)
+
+| Airflow | Valve | CHW flow | Gain | Cold-water front through the coil | CHW return |
+|---|---|---|---|---|---|
+| 10,000 cfm | 75 % | 50 gpm | 0.19 °F per 1 % | about 40 s | 59.4 °F |
+| 8,000 cfm | 61 % | 31 gpm | 0.25 | about 65 s | 63.2 °F |
+| 6,000 cfm | 48 % | 19 gpm | 0.30 | about 105 s | 67.0 °F |
+| 4,000 cfm | 33 % | 10 gpm | 0.34 | about 3 min | 70.7 °F |
+| 3,000 cfm | 24 % | 7 gpm | 0.35 | about 4.5 min | 72.6 °F |
+
+With dry entering air (45 °F dew point) the gain goes 0.20 → 0.67 °F per 1 % over the
+same range. The valve sits about 15 % further closed on a dry day for the same DAT.
+
+A valve step of +5 % reaches 63 % of its final DAT change in about 19 s at design and
+55 s at 4,000 cfm, before the sensor's own 20 s lag.
+
+### Measured: closed loop (mock PID, direct acting, 1 s interval, fan started at t = 0)
+
+| Tuning | 10,000 cfm | 4,000 cfm |
+|---|---|---|
+| Kp 5 %/°F, Ti 180 s | No overshoot, about 10 min to settle | 9 % overshoot |
+| Kp 10, Ti 120 s | 3 % overshoot, holds ±0.1 °F | 24 % overshoot, then holds |
+| Kp 10, Ti 120 s, Td 20 s | 2 % overshoot | **3 % overshoot**: derivative earns its keep here |
+| Kp 15, Ti 90 s (the demo) | 1 % overshoot, settles in about 4.5 min | 26 % overshoot, settles in about 4 min |
+| Kp 20, Ti 60 s | 10 % overshoot, holds ±0.2 °F | 34 % overshoot, then holds |
+| Kp 30-60, Ti 30-40 s | Cycles 53-58 °F, valve swinging 45-100 % | Cycles 50-57 °F, **valve slams shut** every cycle |
+
+- **Same tuning, low load:** the cold start overshoots about 3× as much.
+- **Aggressive tunings cycle at both loads.** At low load the valve hits closed each
+  cycle and the swings are larger.
+- **Derivative cuts the low-load overshoot from 24 % to 3 %.** But on a ±0.1 °F sensor,
+  Td 20 s with Kp 10 kicks the valve command about ±30 % on noise. The 90 s actuator
+  smooths it, but it shows why derivative needs filtering. The demo runs PI for that
+  reason.
+- **CHW supply at 50 °F, design load:** the valve runs out of room (wide open). DAT sits
+  about 1.7 °F over setpoint until the water comes back.
+
+### Demo mode
+
+The template's demo PID: direct acting, Kp 15 %/°F, Ti 90 s, Td 0, 1 s interval,
+setpoint 55 °F, enabled on fan status.
+

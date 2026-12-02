@@ -20,6 +20,7 @@ Design plan: [`docs/DESIGN_PLAN.md`](docs/DESIGN_PLAN.md) (reviewed 30 Nov 2026)
 | S3 | Scenario 3: mixed air temperature on the economizer dampers | **done** (bench test next) |
 | S4 | Scenario 4: chiller minimum flow bypass valve | **done** (bench test next) |
 | S5 | Scenario 5: building static pressure on the relief fan | **done** (bench test next) |
+| S6 | Scenario 6: discharge air temperature on a chilled water valve | **done** (bench test next) |
 
 Scenarios are picked on the page (Scenario → Reset), one at a time. A scenario
 that needs other points (scenario 2) swaps PID-SIM-1's objects and the writes to
@@ -43,6 +44,10 @@ the controller on Reset; the device instance and address stay the same.
 | `bldg_calm_day.yaml` | Scenario 5 on a calm day | `pid_sim_building_static.yaml` |
 | `bldg_tight_building.yaml` | Scenario 5, tight building | `pid_sim_building_static.yaml` |
 | `bldg_disturbances.yaml` | Scenario 5, doors, exhaust fans, VAV and gusts | `pid_sim_building_static.yaml` |
+| `dat_design_load.yaml` | Scenario 6: DAT on a CHW valve, wet coil, 10,000 cfm | `pid_sim_dat.yaml` |
+| `dat_low_load.yaml` | Scenario 6 at 4,000 cfm | `pid_sim_dat.yaml` |
+| `dat_airflow_turndown.yaml` | Scenario 6, airflow 10,000 → 4,000 cfm over 20 min | `pid_sim_dat.yaml` |
+| `dat_chws_upset.yaml` | Scenario 6, chilled water 44 → 50 °F for 10 min | `pid_sim_dat.yaml` |
 
 ## Scenario 1: AHU supply fan start-up and duct static
 
@@ -208,6 +213,24 @@ long integral: an aggressive tuning turns wind into fan speed.
 
 ![Scenario 5 in demo mode, economizer open, windy](docs/building-static-page.png)
 
+## Scenario 6: discharge air temperature on a chilled water valve
+
+Design and measured behaviour: [`docs/DAT_CHW_VALVE_DESIGN.md`](docs/DAT_CHW_VALVE_DESIGN.md).
+
+| Loop | Point | Range |
+|---|---|---|
+| PV | `dat_1` | Discharge air temperature, °F (averaging sensor, 20 s lag) |
+| Output | `CHW_VLV_CMD` (AO-1) | 2-way equal-percentage valve 0-100 %, **direct acting**, 90 s stroke |
+| Start | `SF_SS` (BO-1) | Supply fan |
+
+The controller also gets `mat_1`, `sa_cfm_1`, `chws_temp_1` (AI) and
+`sf_status_1` (BI); the AHU's airflow and mixed air run inside the simulator.
+Wet coil, 12 segments with water and metal mass: the cold-water front takes
+about 40 s to cross the coil at design flow and minutes at low load, and the
+gain rises as the valve closes. The slow loop of the set; derivative helps.
+
+![Scenario 6 in demo mode, design load](docs/dat-page.png)
+
 ## Web page
 
 `http://<host>:8080` (port from `web.port` or `--web-port`).
@@ -256,6 +279,7 @@ python tools/run_offline.py configs/scenarios/econ_cold_day.yaml --sp 55 --kp 5 
 python tools/run_offline.py configs/scenarios/econ_cold_day.yaml --sp 55 --kp 20 --ti 30                         # hunts on a cold day
 python tools/run_offline.py configs/scenarios/bypass_fast_pump.yaml --sp 315 --kp 0.1 --ti 20 --minutes 15        # bypass loop
 python tools/run_offline.py configs/scenarios/bldg_economizer_opens.yaml --sp 0.05 --kp 200 --ti 30 --minutes 12  # building static
+python tools/run_offline.py configs/scenarios/dat_low_load.yaml --sp 55 --kp 10 --ti 120 --td 20 --minutes 20      # DAT, low load
 ```
 
 `--set PARAM=VALUE` overrides any scenario parameter, e.g. `--set accel_s=60`.
@@ -274,9 +298,9 @@ changing the boxes, fan or scenarios.
 ```
 pidsim/
   models/base.py           EquipmentModel (from building_simulator @ 5dae180, unchanged)
-  physics/                 drive, fan, duct_network, vav_box, sensor, steam, actuator, temperature
+  physics/                 drive, fan, duct_network, vav_box, sensor, steam, actuator, temperature, psychro
   scenarios/               base (fixed step, timeline, page description), ahu_startup_static, hw_converter,
-                           economizer_mat, min_flow_bypass, building_static,
+                           economizer_mat, min_flow_bypass, building_static, dat_chw_valve,
                            registry + YAML loader
   schedule.py              VAV schedule CSV
   mockpid.py               PID standing in for the controller (offline runs, tests, demo)

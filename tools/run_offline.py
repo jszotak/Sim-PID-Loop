@@ -97,7 +97,10 @@ def main() -> int:
     print(f"  rise {fmt(sc_['rise_s'])} s, overshoot {fmt(sc_['overshoot_pct'])} %, settle {fmt(sc_['settle_s'])} s, "
           f"IAE {fmt(sc_['iae'], 0)}, period {fmt(sc_['period_s'])} s")
     late = [r["pv"] for r in rows if r["t"] > rows[-1]["t"] / 2]
-    peaks = ", ".join(f"peak {f} {max(r[f] for r in rows):.2f}" for f, _ in sc.PEAKS)
+    peaks = ", ".join(
+        f"{'lowest' if mode and mode[0] == 'min' else 'peak'} {f} "
+        f"{(min if mode and mode[0] == 'min' else max)(r[f] for r in rows if r.get(f) is not None):.2f}"
+        for f, _key, *mode in sc.PEAKS)
     print(f"  peak PV {max(r['pv'] for r in rows):.2f} {u}, {peaks}; second half {min(late):.2f} to {max(late):.2f} {u}")
     for line in sc.events:
         print("  " + line)
