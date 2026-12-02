@@ -157,7 +157,7 @@ class UnitSim:
             "inputs": m.inputs,
             "params": m.p,
             "param_info": [{"name": k, "label": i.label, "group": i.group, "units": i.units, "minimum": i.minimum,
-                            "maximum": i.maximum, "value": v} for k, i, v in m.param_items()],
+                            "maximum": i.maximum, "choices": i.choices, "value": v} for k, i, v in m.param_items()],
             "conditions": m.CONDITIONS,
             "faults": [{"name": f.name, "label": f.label, "group": f.group, "kind": f.kind,
                         "active": m.faults[f.name].active, "value": m.faults[f.name].value} for f in m.FAULTS],
@@ -233,7 +233,8 @@ class Host:
         d = unit.cfg.get("demo") or {}
         pid = MockPid(kp=float(d.get("kp", 60)), ti_s=float(d.get("ti_s", 30)), td_s=float(d.get("td_s", 0)),
                       interval_s=float(d.get("interval_s", 1.0)), out_min=float(d.get("out_min", 0.0)),
-                      reverse=bool(d.get("reverse", True)))
+                      reverse=bool(d.get("reverse", True)),
+                      rate_up=float(d.get("rate_up", 0.0)), rate_down=float(d.get("rate_down", 0.0)))
         pid.reset()
         mock.period = pid.interval_s / self.speed
         names = {pt.signal: pt.object_name for pt in unit.link.points if pt.object_name}

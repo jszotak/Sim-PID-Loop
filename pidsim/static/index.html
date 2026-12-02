@@ -219,6 +219,24 @@ label.chk { display: inline-flex; gap: 5px; align-items: center; }
       <button id="frzResetBtn">Freezestat reset</button>
     </div>
     </div>
+    <div data-controls="min_flow_bypass" hidden>
+    <div class="row-form">
+      <span>Building load</span>
+      <input type="number" id="bLoad" min="0" max="100" step="5" style="width:60px"> <span class="muted">%</span>
+      <span>over</span>
+      <input type="number" id="bLoadS" min="0" max="3600" step="10" value="30" style="width:60px"> <span class="muted">s</span>
+      <button id="bLoadBtn">Ramp</button>
+    </div>
+    <div class="row-form">
+      <button id="ahuBtn">AHU shuts down (−20 % now)</button>
+      <button id="recycleBtn">Clear chiller restart delay</button>
+    </div>
+    <div class="row-form">
+      <span>Pump DP setpoint</span>
+      <input type="number" id="dpSp" min="3" max="30" step="0.5" style="width:60px"> <span class="muted">psi</span>
+      <button id="dpSpBtn">Apply</button>
+    </div>
+    </div>
     <div data-controls="hw_converter" hidden>
     <div class="row-form">
       <span>Building load</span>
@@ -525,6 +543,8 @@ async function pollState() {
     (x.status ? `<div>${statusHtml(x.status.ok, x.status.good, x.status.bad, x.status.warn)}</div>` : `<div class="v">${escapeHtml(x.text)}</div>`) + `</div>`).join("");
   if (st.params.demand_pct !== undefined && document.activeElement !== $("demand")) $("demand").value = st.params.demand_pct;
   if (st.params.load_pct !== undefined && document.activeElement !== $("load")) $("load").value = st.params.load_pct;
+  if (st.params.dp_sp_psi !== undefined && document.activeElement !== $("dpSp")) $("dpSp").value = st.params.dp_sp_psi;
+  if (st.params.dp_sp_psi !== undefined && document.activeElement !== $("bLoad")) $("bLoad").value = Number(st.params.load_pct).toFixed(0);
   if (st.params.oat_f !== undefined && document.activeElement !== $("oatIn")) $("oatIn").value = Number(st.params.oat_f).toFixed(1);
   if (st.params.rat_f !== undefined && document.activeElement !== $("ratIn")) $("ratIn").value = st.params.rat_f;
   $("tableSection").hidden = !st.table;
@@ -605,11 +625,12 @@ function syncFaults(st) {
 }
 
 function buildParams(st) {
-  $("params").innerHTML = st.param_info.map((p) => `<div class="row-form"><span style="flex:1">${escapeHtml(p.label)}</span>
-    <input type="number" data-param="${p.name}" value="${p.value}" step="any" ${p.minimum != null ? `min="${p.minimum}"` : ""} ${p.maximum != null ? `max="${p.maximum}"` : ""}>
-    <span class="muted" style="width:28px">${p.units}</span></div>`).join("") +
+  $("params").innerHTML = st.param_info.map((p) => `<div class="row-form"><span style="flex:1">${escapeHtml(p.label)}</span>` +
+    (p.choices ? `<select data-param="${p.name}">${p.choices.map((c) => `<option ${c === p.value ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}</select>`
+      : `<input type="number" data-param="${p.name}" value="${p.value}" step="any" ${p.minimum != null ? `min="${p.minimum}"` : ""} ${p.maximum != null ? `max="${p.maximum}"` : ""}>`) +
+    `<span class="muted" style="width:28px">${p.units}</span></div>`).join("") +
     `<div class="muted" style="font-size:12px">Changes apply now and last until the next Reset.</div>`;
-  for (const inp of $("params").querySelectorAll("input")) inp.addEventListener("change", () => post("/api/param", { name: inp.dataset.param, value: inp.value }));
+  for (const inp of $("params").querySelectorAll("input, select")) inp.addEventListener("change", () => post("/api/param", { name: inp.dataset.param, value: inp.value }));
   paramsBuilt = true;
 }
 
@@ -676,6 +697,10 @@ $("hsResetBtn").addEventListener("click", () => post("/api/action", { name: "hs_
 $("loadBtn").addEventListener("click", () => post("/api/action", { name: "set_load", value: Number($("load").value) }));
 $("dipBtn").addEventListener("click", () => post("/api/action", { name: "steam_dip", value: Number($("dipPsig").value) }));
 $("hlResetBtn").addEventListener("click", () => post("/api/action", { name: "hl_reset" }));
+$("bLoadBtn").addEventListener("click", () => post("/api/action", { name: "load_ramp", value: { to: Number($("bLoad").value), s: Number($("bLoadS").value) } }));
+$("ahuBtn").addEventListener("click", () => post("/api/action", { name: "ahu_shutdown" }));
+$("recycleBtn").addEventListener("click", () => post("/api/action", { name: "clear_recycle" }));
+$("dpSpBtn").addEventListener("click", () => post("/api/action", { name: "set_dp_sp", value: Number($("dpSp").value) }));
 $("oatBtn").addEventListener("click", () => post("/api/action", { name: "set_oat", value: Number($("oatIn").value) }));
 $("ratBtn").addEventListener("click", () => post("/api/action", { name: "set_rat", value: Number($("ratIn").value) }));
 $("rampBtn").addEventListener("click", () => post("/api/action", { name: "oat_ramp", value: Number($("rampIn").value) }));

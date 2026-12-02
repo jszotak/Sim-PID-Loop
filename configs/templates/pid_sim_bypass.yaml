@@ -1,0 +1,119 @@
+# ===========================================================================
+#  Template: PID-SIM device for the chiller minimum flow bypass scenarios
+#  (scenario 4 and its variants). They all use these points, so the
+#  controller program does not change between them.
+#
+#  Points list:
+#    controller -> simulator : plant enable            (simulator BO-1 PLANT_EN: pump, then chiller)
+#    controller -> simulator : bypass valve command    (simulator AO-1 BYP_VLV_CMD, 0-100 %)
+#    controller -> simulator : loop setpoint           (simulator AV-1 LOOP_SP, optional: minimum flow setpoint)
+#    simulator -> controller : chiller flow            (object chw_flow_{n}, Out_Of_Service AI, gpm)
+#    simulator -> controller : remote DP              (object chw_dp_{n}, Out_Of_Service AI, psi)
+#    simulator -> controller : pump speed              (object chwp_spd_{n}, Out_Of_Service AI, %)
+#    simulator -> controller : pump status             (object chwp_status_{n}, Out_Of_Service BI)
+#    simulator -> controller : chiller running         (object chlr_status_{n}, Out_Of_Service BI)
+#    simulator -> controller : chiller low flow alarm  (object chlr_lowflow_{n}, Out_Of_Service BI, closed = normal)
+#
+#  The pump's DP loop runs inside the simulator (out of the trainee's reach).
+#  {n} comes from the instance's vars (bench-1.yaml: n: 1, so chw_flow_1).
+# ===========================================================================
+
+model_name: PID Loop Tuning Simulator
+description: Variable primary chilled water plant, chiller minimum flow bypass
+
+commands:
+  - object: binary-output,1
+    name: PLANT_EN
+    input: plant_en
+    description: Plant enable (pump starts; chiller starts once flow is proven)
+    active_text: Enable
+    inactive_text: Disable
+    relinquish_default: false
+  - object: analog-output,1
+    name: BYP_VLV_CMD
+    input: byp_cmd
+    description: Minimum flow bypass valve command (PID output)
+    units: percent
+    relinquish_default: 0.0
+    min: 0
+    max: 100
+    cov_increment: 0.1
+  - object: analog-value,1
+    name: LOOP_SP
+    input: loop_sp
+    description: Minimum flow setpoint, written by the controller for the trend (-1 = not used)
+    units: usGallonsPerMinute
+    relinquish_default: -1.0
+    cov_increment: 1
+
+controller:
+  min_interval: 0.25
+  tick_s: 0.1
+  writes:
+    - name: Chiller flow
+      signal: chw_flow
+      object_name: chw_flow_{n}
+      demo_object: analog-input,1
+      deadband: 2                     # gpm
+      heartbeat: 5
+    - name: Remote DP
+      signal: chw_dp
+      object_name: chw_dp_{n}
+      demo_object: analog-input,2
+      deadband: 0.05
+      heartbeat: 5
+    - name: Pump speed
+      signal: chwp_spd
+      object_name: chwp_spd_{n}
+      demo_object: analog-input,3
+      deadband: 0.5
+      heartbeat: 10
+    - name: Pump status
+      signal: chwp_status
+      object_name: chwp_status_{n}
+      demo_object: binary-input,1
+      heartbeat: 10
+    - name: Chiller running
+      signal: chlr_status
+      object_name: chlr_status_{n}
+      demo_object: binary-input,2
+      heartbeat: 10
+    - name: Chiller low flow alarm
+      signal: chlr_lowflow
+      object_name: chlr_lowflow_{n}
+      demo_object: binary-input,3
+      heartbeat: 10
+
+monitor:
+  - { object: "analog-input,1",   name: CHW_FLOW,        signal: chw_flow, cov_increment: 2 }   # Mode B: read it with a network input
+  - { object: "analog-value,101", name: CHW_FLOW_ACTUAL, signal: chw_flow_actual, cov_increment: 2 }
+  - { object: "analog-value,102", name: BYPASS_POSITION, signal: byp_pos, cov_increment: 0.1 }
+  - { object: "analog-value,103", name: BYPASS_FLOW,     signal: byp_gpm, cov_increment: 2 }
+  - { object: "analog-value,104", name: BUILDING_FLOW,   signal: bldg_gpm, cov_increment: 2 }
+  - { object: "analog-value,105", name: HEADER_DP,       signal: header_dp, cov_increment: 0.05 }
+  - { object: "analog-value,106", name: PUMP_LOOP_OUT,   signal: pump_cmd, cov_increment: 0.5 }
+  - { object: "analog-value,107", name: COIL_DEMAND,     signal: coil_demand_gpm, cov_increment: 5 }
+  - { object: "analog-value,108", name: RESTART_DELAY,   signal: recycle_left, cov_increment: 1 }
+  - { object: "analog-value,109", name: LOW_FLOW_TRIPS,  signal: trips, cov_increment: 1 }
+  - { object: "analog-value,110", name: PROCESS_GAIN,    signal: process_gain, cov_increment: 0.1 }
+  - { object: "binary-value,101", name: CHILLER_RUNNING, signal: chlr_status, active_text: Running, inactive_text: Off }
+  - { object: "binary-value,102", name: CHILLER_FLOW_OK, signal: chlr_lowflow, active_text: Normal, inactive_text: Tripped }
+
+# --- --demo: the mock controller's PID -----------------------------------------
+#  Fast open, slow close: a ramp after the PID, up to 5 %/s opening, 0.05 %/s closing.
+demo:
+  setpoint: 315
+  kp: 0.1
+  ti_s: 20
+  td_s: 0
+  interval_s: 1.0
+  rate_up: 5.0
+  rate_down: 0.05
+  status_signal: chwp_status
+
+# ---------------------------------------------------------------------------
+#  Signals (min_flow_bypass):
+#    chw_flow chw_flow_actual chw_dp dp_sp chwp_spd chwp_status chlr_status chlr_lowflow
+#    byp_pos byp_gpm bldg_gpm coil_demand_gpm header_dp pump_cmd trip_gpm recycle_left
+#    trips process_gain steady_gain
+#  Inputs:  plant_en  byp_cmd  loop_sp

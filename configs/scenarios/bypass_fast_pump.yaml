@@ -1,0 +1,21 @@
+# Scenario 4 variant: the same plant with a fast pump DP loop. A bypass tuning that
+# got away with it against the medium pump loop now yo-yos with it.
+
+scenario: min_flow_bypass
+template: ../templates/pid_sim_bypass.yaml
+title: Bypass, fast pump loop
+description: >
+  Same plant and load drop, but the pump's DP loop is fast. Bypass and pump now
+  chase each other unless the bypass opens fast and closes slowly.
+
+params:
+  load_pct: 60
+  pump_loop: fast
+  bypass_cv: 1000
+
+initial:
+  plant_en: false
+  byp_cmd: 0
+
+timeline:
+  - { at: 180, load_ramp: "10/30" }

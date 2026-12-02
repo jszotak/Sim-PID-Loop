@@ -1,0 +1,27 @@
+# Scenario 4: chiller minimum flow bypass (docs/MIN_FLOW_BYPASS_DESIGN.md)
+#
+# The trainee's controller enables the plant (plant_en: pump, then chiller) and runs
+# the bypass loop: chw_flow_1 (gpm) in, bypass valve command (0-100 %) out.
+# The simulator runs the pump's own DP loop (out of the trainee's reach).
+# The chiller trips below 270 gpm for 10 s and restarts itself a minute later.
+# Every value under params is optional; defaults are in pidsim/scenarios/min_flow_bypass.py.
+
+scenario: min_flow_bypass
+template: ../templates/pid_sim_bypass.yaml
+title: Bypass, evening load drop
+description: >
+  Variable primary plant at 60 % load with the bypass shut. Three minutes in,
+  the AHUs go unoccupied and the load falls to 10 %: the bypass has to pick up
+  the chiller's minimum flow without fighting the pump's DP loop.
+
+params:
+  load_pct: 60
+  pump_loop: medium
+  bypass_cv: 1000          # a line-size bypass: lives in the bottom 10 % of its stroke
+
+initial:
+  plant_en: false
+  byp_cmd: 0
+
+timeline:
+  - { at: 180, load_ramp: "10/30" }

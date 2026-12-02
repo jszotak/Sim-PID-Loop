@@ -18,6 +18,7 @@ Design plan: [`docs/DESIGN_PLAN.md`](docs/DESIGN_PLAN.md) (reviewed 30 Nov 2026)
 | 6 | Ductwork layout (sizes, lengths, fittings), more loop types | later |
 | S2 | Scenario 2: HW converter with an oversized steam valve; scenarios selectable on the page | **done** (bench test next) |
 | S3 | Scenario 3: mixed air temperature on the economizer dampers | **done** (bench test next) |
+| S4 | Scenario 4: chiller minimum flow bypass valve | **done** (bench test next) |
 
 Scenarios are picked on the page (Scenario → Reset), one at a time. A scenario
 that needs other points (scenario 2) swaps PID-SIM-1's objects and the writes to
@@ -32,6 +33,11 @@ the controller on Reset; the device instance and address stay the same.
 | `econ_mild_day.yaml` | Scenario 3 at 45 °F OA: same tuning? | `pid_sim_economizer.yaml` |
 | `econ_parallel_blades.yaml` | Scenario 3 with every damper parallel blade | `pid_sim_economizer.yaml` |
 | `econ_morning_ramp.yaml` | Scenario 3, OA warming 5 → 50 °F over 2 h | `pid_sim_economizer.yaml` |
+| `bypass_load_drop.yaml` | Scenario 4: chiller minimum flow bypass, load 60 → 10 % | `pid_sim_bypass.yaml` |
+| `bypass_fast_pump.yaml` | Scenario 4 with a fast pump DP loop (the yo-yo) | `pid_sim_bypass.yaml` |
+| `bypass_slow_pump.yaml` | Scenario 4 with a slow pump DP loop | `pid_sim_bypass.yaml` |
+| `bypass_right_sized.yaml` | Scenario 4 with the bypass sized for minimum flow | `pid_sim_bypass.yaml` |
+| `bypass_start_up.yaml` | Scenario 4, plant start at 10 % load | `pid_sim_bypass.yaml` |
 
 ## Scenario 1: AHU supply fan start-up and duct static
 
@@ -159,6 +165,26 @@ the freezestat while MAT still reads in the 40s.
 
 ![Scenario 3 in demo mode, 10 °F OA](docs/economizer-page.png)
 
+## Scenario 4: chiller minimum flow bypass
+
+Design and measured behaviour: [`docs/MIN_FLOW_BYPASS_DESIGN.md`](docs/MIN_FLOW_BYPASS_DESIGN.md).
+
+| Loop | Point | Range |
+|---|---|---|
+| PV | `chw_flow_1` | Chiller evaporator flow, gpm (flow meter, 2 s damping) |
+| Output | `BYP_VLV_CMD` (AO-1) | Bypass valve 0-100 %, 30 s stroke. Line size by default (lives in the bottom 10 %) |
+| Start | `PLANT_EN` (BO-1) | Pump starts; chiller 30 s after flow is proven |
+
+The controller also gets `chw_dp_1`, `chwp_spd_1` (AI), `chwp_status_1`,
+`chlr_status_1` and `chlr_lowflow_1` (BI, closed = normal), all Out_Of_Service.
+The pump's DP loop runs inside the simulator (presets slow / medium / fast). The
+chiller trips below 270 gpm for 10 s and restarts itself after a minute; the
+trainee's setpoint (315 gpm by default) is theirs to push toward the trip.
+Opening the bypass drops the DP and the pump answers: a quick symmetric bypass
+loop yo-yos with the pump; fast open / slow close settles it.
+
+![Scenario 4 in demo mode, fast pump loop](docs/bypass-page.png)
+
 ## Web page
 
 `http://<host>:8080` (port from `web.port` or `--web-port`).
@@ -205,6 +231,7 @@ python tools/run_offline.py configs/scenarios/hw_converter_oversized.yaml --sp 1
 python tools/run_offline.py configs/scenarios/hw_converter_oversized.yaml --sp 140 --kp 5 --ti 60                # slams the valve
 python tools/run_offline.py configs/scenarios/econ_cold_day.yaml --sp 55 --kp 5 --ti 60                          # direct acting (automatic)
 python tools/run_offline.py configs/scenarios/econ_cold_day.yaml --sp 55 --kp 20 --ti 30                         # hunts on a cold day
+python tools/run_offline.py configs/scenarios/bypass_fast_pump.yaml --sp 315 --kp 0.1 --ti 20 --minutes 15        # bypass loop
 ```
 
 `--set PARAM=VALUE` overrides any scenario parameter, e.g. `--set accel_s=60`.
@@ -225,7 +252,7 @@ pidsim/
   models/base.py           EquipmentModel (from building_simulator @ 5dae180, unchanged)
   physics/                 drive, fan, duct_network, vav_box, sensor, steam, actuator, temperature
   scenarios/               base (fixed step, timeline, page description), ahu_startup_static, hw_converter,
-                           economizer_mat,
+                           economizer_mat, min_flow_bypass,
                            registry + YAML loader
   schedule.py              VAV schedule CSV
   mockpid.py               PID standing in for the controller (offline runs, tests, demo)

@@ -275,3 +275,25 @@ async def _econ_switch():
         assert unit.model.signals["frz_stat"] is True
     finally:
         host.close()
+
+
+def test_switch_to_the_bypass_demo_holds_minimum_flow():
+    asyncio.run(_bypass_switch())
+
+
+async def _bypass_switch():
+    host = Host(bench_cfg(speed=10.0), demo=True)
+    unit = host.unit()
+    try:
+        unit.reload(str(ROOT / "configs" / "scenarios" / "bypass_start_up.yaml"))
+        assert "BYP_VLV_CMD" in unit.app.objectName and "PLANT_EN" in unit.app.objectName
+        assert [p.object_name for p in unit.link.points] == [
+            "chw_flow_1", "chw_dp_1", "chwp_spd_1", "chwp_status_1", "chlr_status_1", "chlr_lowflow_1"]
+        pid = host.mocks[0].logics[0].pid
+        assert pid.rate_up == 5.0 and pid.rate_down == 0.05
+        await run_host(host, 40.0, until=lambda: unit.model.sim_time > 360)
+        assert unit.model.signals["chlr_status"] is True
+        assert unit.model.trips == 0
+        assert unit.model.signals["chw_flow_actual"] > 300.0          # opened fast; closing slowly toward 315
+    finally:
+        host.close()

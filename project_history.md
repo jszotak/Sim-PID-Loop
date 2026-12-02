@@ -94,6 +94,14 @@ Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 
 - Measured: gain 0.77 to 0.23 °F/% from 0 °F to 50 °F OA (about 3.3x; 4.4x with all parallel blades). Kp 20 / Ti 30 holds on a mild day and hunts on a cold one; a wound-up or fast cold start trips the freezestat while MAT still reads in the 40s.
 - The loop is direct acting: the demo controller, `run_offline.py` and the page handle that per scenario.
 
+### Scenario 4: chiller minimum flow bypass (2 Dec 2026)
+
+- Answers: flow meter PV; 1,200 gpm chiller, trip 270 gpm, trainee setpoint 315 gpm (adjustable: how close to the trip can they control?); auto restart after 1 minute; pump loop out of the trainee's reach; 30 s bypass stroke. Questions 6-10 not answered: built on the proposed defaults.
+- The simulator runs the pump's DP loop (presets slow / medium / fast); hydraulics solved each step; coil valves follow their own 2-minute loops; chiller start, low flow trip and restart.
+- The yo-yo needs a line-size bypass: with a valve sized for minimum flow the DP barely moves (0.04 psi per 1 %). Default Cv 1,000; right-sized (Cv 140) kept as a variant.
+- Measured: Kp 0.2 / Ti 10 against the fast pump loop swings 180-466 gpm, DP 10.1-13.8 psi, pump 52-62 %; the same gains with fast open / slow close hold 295-387 gpm and DP within 0.3 psi.
+- `MockPid` got an output rate limit (a ramp after the PID); the page shows choice settings as drop-downs.
+
 ---
 
 ## 3. Key decisions and why
@@ -128,7 +136,7 @@ Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact 
 ## 4. What is still open
 
 1. **Phase 4: bench test on the real ALC controller.** Per bench PC: `--address`, `--ip-network` (the number WebCTRL uses for that bench's IP network) and `--controller` (placeholder 240001). The controller program has `duct_static_1`, `sf_status_1`, `hi_static_1` as Out_Of_Service inputs. Measure the round trip and adjust write rates.
-2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller. **Scenario 3 built: mixed air temperature on the economizer dampers** (`docs/ECONOMIZER_MAT_DESIGN.md`, measured numbers in its As built section). Next: bench tests of scenarios 2 and 3 with trainee programs; remaining candidates A (building static), B (DAT on CHW valve). **Scenario 4 chosen: chiller minimum flow bypass (candidate E).** Design doc `docs/MIN_FLOW_BYPASS_DESIGN.md`, waiting on review answers (section 9).
+2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller. **Scenario 3 built: mixed air temperature on the economizer dampers** (`docs/ECONOMIZER_MAT_DESIGN.md`, measured numbers in its As built section). Next: bench tests of scenarios 2 and 3 with trainee programs; remaining candidates A (building static), B (DAT on CHW valve). **Scenario 4 built: chiller minimum flow bypass** (`docs/MIN_FLOW_BYPASS_DESIGN.md`, measured numbers in its As built section).
 3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (now 150 s stroke). Overshoot there comes mainly from integral windup.
 4. **Ductwork layout, duct sizes and a real VAV schedule** to replace the CSV pressure drops.
 5. **Variants of scenario 1** (oversized fan, sensor position, ramp times, noisy sensor, box distribution).

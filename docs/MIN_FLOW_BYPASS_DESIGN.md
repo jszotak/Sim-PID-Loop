@@ -1,6 +1,6 @@
 # Scenario 4: chiller minimum flow bypass valve (design)
 
-2 Dec 2026 · Draft for review, no code yet. Numbered review questions are in section 9.
+2 Dec 2026 · Built (see **As built** at the end for measured numbers). Numbered review questions are in section 9.
 Each has a proposed default. Numbers marked *(A)* are assumptions. Gains in section 3
 are estimates from a quick steady-state hydraulic calculation. Phase 1 measures them.
 
@@ -209,7 +209,23 @@ For the page:
 - Check valves, and the pump's minimum flow and heat.
 - The chiller's own leaving-water control.
 
-## 9. Review questions (proposed defaults)
+## 9. Review questions
+
+### Answered (2 Dec 2026)
+
+1. **PV:** flow meter (gpm).
+2. **Chiller:** 1,200 gpm design. Trips at **270 gpm**. Trainee setpoint **315 gpm**,
+   adjustable, to see how close to the trip a trainee can control. The trainee's program
+   owns the setpoint (`LOOP_SP` shows it on the page). The page's reference is an
+   instructor setting until `LOOP_SP` is written.
+3. **Trip and restart:** automatic restart, but after **1 minute** (for training)
+   instead of 10.
+4. **Pump loop:** out of the trainee's reach.
+5. **Bypass stroke:** 30 s is good.
+
+Questions 6-10 were not answered; the build used the proposed defaults.
+
+### Original questions (proposed defaults)
 
 1. **The trainee's PV:** evaporator flow from a flow meter (gpm), or evaporator ΔP
    (psi, flow ∝ √ΔP)? **Default:** flow meter. Evaporator ΔP as a later variant.
@@ -245,3 +261,70 @@ For the page:
 10. **Demo mode:** the mock PID on flow, with an asymmetric output rate limit (opens at
     up to 5 %/s, closes at 0.2 %/s) so the demo shows a working answer. **Default:**
     accept.
+
+## As built (2 Dec 2026)
+
+### Code
+
+| Piece | Where |
+|---|---|
+| Physics | `pidsim/scenarios/min_flow_bypass.py` (hydraulics, pump PI with presets, coil valves, chiller states) |
+| Output rate limit | `pidsim/mockpid.py` (`rate_up`, `rate_down`). A ramp after the PID; the PID's integral works on its own unramped output, as it would in the program |
+| Points | `configs/templates/pid_sim_bypass.yaml` |
+| Scenarios | `bypass_load_drop.yaml`, `bypass_fast_pump.yaml`, `bypass_slow_pump.yaml`, `bypass_right_sized.yaml`, `bypass_start_up.yaml` |
+| Tests | `tests/test_bypass.py`; switching and the demo in `tests/test_bacnet.py` |
+
+The page's process settings now show choice settings (pump loop speed, DP sensor
+location) as drop-downs.
+
+### What changed from the draft, and why
+
+- **Trip 270 gpm, setpoint 315 gpm** (answers). The bypass only has work below about 26 %
+  building load, so the load drop goes from 60 % to 10 % (120 gpm through the coils).
+- **The bypass valve is line size by default** (Cv 1,000, about 7× what minimum flow
+  needs) *(A)*. Two reasons:
+  - With the draft's right-sized valve (Cv 140) the yo-yo barely shows: opening it 1 %
+    moves the DP only about 0.04 psi. The pump made no measurable difference to an
+    aggressive bypass loop (272-362 gpm with the pump loop, 273-353 with the VFD in
+    hand).
+  - With a line-size valve, a few % of stroke dumps a lot of water. The DP and the pump
+    answer strongly, and the valve lives in the bottom 10 % of its stroke, as real
+    oversized bypasses do.
+
+  The right-sized valve stays as a variant for comparison.
+- **"Fast" pump preset** is Kp 6 %/psi, Ti 6 s. Kp 10 / Ti 6 hunted on its own, which
+  isn't the trainee's problem to solve.
+- **New setting: DP sensor location** (remote or at the plant header). Measured: little
+  difference at these conditions.
+
+### Measured (10 % load, setpoint 315 gpm, last 4 minutes of 15)
+
+| Bypass tuning (Kp %/gpm, Ti) | Pump loop | Chiller flow | Remote DP | Pump speed | Bypass |
+|---|---|---|---|---|---|
+| 0.05, 30 s | medium | 310-318 gpm | ±0.1 psi | steady 57 % | 6 % |
+| 0.1, 20 s | medium | 299-333 | ±0.1 | 56-57 % | 5-6 % |
+| 0.2, 10 s | medium | **171-487** | 11.2-12.7 | 55-60 % | 1-11 % |
+| 0.2, 10 s | fast | **180-466** | **10.1-13.8** | **52-62 %** | 1-11 % |
+| 0.2, 10 s + fast open / slow close (5 %/s up, 0.05 %/s down) | fast | 295-387 | 11.7-12.2 | 56-59 % | 5-8 % |
+| Same, right-sized valve (Cv 140), Kp 2, Ti 2 | fast | 272-364 | 11.7-12.2 | 56-59 % | 32-50 % |
+
+- **Gain of chiller flow per 1 % of bypass** (line-size valve, 10 % load): about 31 gpm
+  right away, and about 35 gpm once the pump has restored DP. The right-sized valve gives
+  about 4.3 and 4.9.
+- **AHU shutdown from 30 % load** (coil valves slam, −20 % in about 5 s):
+  - a sluggish bypass (Kp 0.02, Ti 60) lets the flow sit below 270 gpm for 10 s, and the
+    chiller trips and restarts itself a minute later;
+  - Kp 0.05, Ti 30, opening fast, rides through it (lowest flow about 220 gpm, back
+    above the trip point within 10 s).
+- **Start-up at 10 % load with fast open / slow close:**
+  - the bypass opens to about 25 % before the chiller starts;
+  - flow peaks about 860 gpm;
+  - closing at 0.05 %/s takes about 7 minutes to settle at setpoint;
+  - safe, at the cost of extra pump flow for a while.
+
+### Demo mode
+
+The template's demo PID: Kp 0.1 %/gpm, Ti 20 s, 1 s interval, ramp after the PID at
+5 %/s opening and 0.05 %/s closing, setpoint 315 gpm, enabled on pump status. It holds
+about 312 gpm against the fast pump loop.
+
