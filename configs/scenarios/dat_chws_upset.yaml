@@ -1,0 +1,23 @@
+# Scenario 6 variant: design load; at 10 minutes the chilled water supply rises
+# 44 -> 50 F (a chiller trips), and comes back at 20 minutes.
+
+scenario: dat_chw_valve
+template: ../templates/pid_sim_dat.yaml
+title: DAT on the CHW valve, chilled water upset
+description: >
+  Design load with a chiller trip at 10 minutes: the chilled water warms to 50 F
+  for 10 minutes. The valve has to open a long way, then give it back.
+
+params:
+  sa_cfm: 10000
+  mat_f: 78
+  mat_dp_f: 60
+  chws_f: 44
+
+initial:
+  sf_ss: false
+  chw_cmd: 0
+
+timeline:
+  - { at: 600, set_chws: 50 }
+  - { at: 1200, set_chws: 44 }

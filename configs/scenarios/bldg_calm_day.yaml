@@ -1,0 +1,22 @@
+# Scenario 5 variant: the same building on a calm day (wind 0.005 in.). Tune it here,
+# then run the windy scenario with the same tuning.
+
+scenario: building_static
+template: ../templates/pid_sim_building_static.yaml
+title: Building static, calm day
+description: >
+  Same building and economizer opening on a calm day. A tuning that looks crisp
+  here chatters the relief fan in the wind.
+
+params:
+  econ_pct: 20
+  wind_in: 0.005
+  leak_c: 21850
+
+initial:
+  rlf_ss: false
+  rlf_spd_cmd: 0
+
+timeline:
+  - { at: 180, econ_to: 100 }
+  - { at: 600, econ_to: 20 }

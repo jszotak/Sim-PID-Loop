@@ -1,13 +1,13 @@
 # PID Loop Tuning Simulator: Project History
 
 **Repository:** https://github.com/jszotak/Sim-PID-Loop.git
-**Working branch:** `physics-phase1` (phases 1 to 3 are on this branch; nothing has been merged to the default branch yet)
-**History covers:** 2026-11-30 to 2026-12-01
+**Default branch:** `main`. Phases 1 to 3 were built on `physics-phase1` and merged to `main` through
+pull requests #1 and #2 (30 Nov 2026). `main` also has the handover upload (1 Dec) and later work.
+**History covers:** 2026-11-30 to 2026-12-02
 
 ```bash
 git clone https://github.com/jszotak/Sim-PID-Loop.git
 cd Sim-PID-Loop
-git checkout physics-phase1
 ```
 
 ---
@@ -57,7 +57,7 @@ The plan is to add multiple scenarios with different process behavior over time.
 - Runner: fixed 50 ms physics step. Real time only when a real controller is connected. `--demo --speed 5` runs the mock PID over an in-process BACnet network.
 - 20 tests, including end-to-end BACnet tests.
 
-Run: `python -m pidsim configs/bench-1.yaml`
+Run: `python -m pidsim configs/bench-1.yaml --address <this PC's IP>/24` (see 2 Dec changes below)
 
 ### Phase 3: Trend page (web UI)
 - Served at `http://<pc>:8080`.
@@ -65,8 +65,55 @@ Run: `python -m pidsim configs/bench-1.yaml`
 - Tuning scores since the last reset, setpoint change, disturbance or "Mark now": rise time, overshoot, settling time, IAE, oscillation period, peak static and measured command interval.
 - Save run and overlay for before/after comparison.
 - VAV box table, scenario reset, disturbances (demand step, boxes to minimum, high static reset), faults, process settings, BACnet priority arrays and write status, CSV export.
-- 25 tests. Screenshots: `trend-page-startup.png`, `trend-page-disturbance.png`.
+- 25 tests. Screenshots: `docs/trend-page-startup.png`, `docs/trend-page-disturbance.png`.
 - Demo finding: a tuning that started cleanly (Kp 60, Ti 30 s) oscillated when VAV demand dropped to 40 %, which is the expected gain change at low flow. Pulling the static tube drove the PID to 100 % and tripped the high static switch.
+
+### Account move and bench changes (2 Dec 2026)
+
+- Project continued on the new account, in this repository; the equipment simulator (`building_simulator`) is developed separately.
+- **IP address on the command line.** Each bench PC is on its own subnet, so `bench-1.yaml` no longer holds an address and `--address` is required (bare IP gets `/24`). New `--ip-network`; `--controller 240104` works without the instance name. The page header shows the PC's address and IP network.
+- **Controller point names** are `duct_static_1`, `sf_status_1`, `hi_static_1` (the Out_Of_Service inputs already exist in the controller program). Set by `vars: {n: 1}` in `bench-1.yaml`; the template uses `duct_static_{n}`. The demo controller uses the same names.
+- **VAV stroke time 150 s** on every box (the lab boxes), schedule and default. Start-up with Kp 60 / Ti 30 still reaches 1.5 in. with about 1 % overshoot; settling 75 s.
+- **One box's airflow setpoint by hand** (page: Disturbances → One box; timeline: `box_sp: "VAV-12=600"`). 0 to the box max, so below its minimum is allowed. A batch demand change or boxes to minimum / back clears hand setpoints; parameter changes keep them.
+- Design plan and screenshots copied into `docs/`.
+- 33 tests.
+
+### Scenario 2 and selectable scenarios (2 Dec 2026)
+
+- Design `docs/HW_CONVERTER_DESIGN.md`, answers: setpoint 140 °F (215 °F was an extreme overshoot on the original job), first 18 % dead in the valve, 75 s electric actuator, 200 °F high limit, rest of the defaults accepted.
+- One application, scenarios selectable on the page. Each scenario describes its own trend panels, tiles and table; a scenario YAML names its points template and Reset swaps PID-SIM-1's objects and controller writes.
+- Physics: steam valve calibrated so a steady 28 % gives 215 °F at half load; converter shell pressure solved each step; plug-flow loop (1,500 gal, 7.5 min around); self-regulating building.
+- Measured: fast gain about 4 °F/%; steady 14-50 °F/% by load. Kp 1 / Ti 60 holds ±1 °F; a normal steam-valve tuning (Kp 5) slams the valve; very low gain wanders.
+- `tools/run_offline.py` works for any scenario (`--out-min` added).
+
+### Scenario 3: economizer mixed air (2 Dec 2026)
+
+- Answers: OA and EA dampers opposed blade, RA parallel; actuator spring-closes the OA damper on fan stop and freezestat; RAT 72 °F, MAT setpoint 55 °F; no preheat; rest accepted. Converter exercise left as it is (no harder default).
+- An EA damper needs a positive return plenum, so the model has a constant-speed return fan; the RA damper carries the balancing drop so the mixing curve is realistic.
+- Two-plenum airflow solve each step, mixing with stratification, averaging element (25 s), freezestat on the coldest point of the coil face, wind gusts, OAT ramp.
+- Measured: gain 0.77 to 0.23 °F/% from 0 °F to 50 °F OA (about 3.3x; 4.4x with all parallel blades). Kp 20 / Ti 30 holds on a mild day and hunts on a cold one; a wound-up or fast cold start trips the freezestat while MAT still reads in the 40s.
+- The loop is direct acting: the demo controller, `run_offline.py` and the page handle that per scenario.
+
+### Scenario 4: chiller minimum flow bypass (2 Dec 2026)
+
+- Answers: flow meter PV; 1,200 gpm chiller, trip 270 gpm, trainee setpoint 315 gpm (adjustable: how close to the trip can they control?); auto restart after 1 minute; pump loop out of the trainee's reach; 30 s bypass stroke. Questions 6-10 not answered: built on the proposed defaults.
+- The simulator runs the pump's DP loop (presets slow / medium / fast); hydraulics solved each step; coil valves follow their own 2-minute loops; chiller start, low flow trip and restart.
+- The yo-yo needs a line-size bypass: with a valve sized for minimum flow the DP barely moves (0.04 psi per 1 %). Default Cv 1,000; right-sized (Cv 140) kept as a variant.
+- Measured: Kp 0.2 / Ti 10 against the fast pump loop swings 180-466 gpm, DP 10.1-13.8 psi, pump 52-62 %; the same gains with fast open / slow close hold 295-387 gpm and DP within 0.3 psi.
+- `MockPid` got an output rate limit (a ramp after the PID); the page shows choice settings as drop-downs.
+
+### Scenario 5: building static pressure (2 Dec 2026)
+
+- Answers: relief fan on a VFD; the simulator runs the AHU and economizer (position and supply airflow go to the controller for the relief enable); ±0.02 in. wind at the roof port; rest accepted.
+- Building as one implicitly-solved pressure node: OA in, exhaust, relief fan (curve, backdraft damper: no air below about 25 % speed), envelope leakage (Q = C·|P|^0.65), wind at the reference port and a third of it at the envelope.
+- Measured: 0.002 in. per 1 % of relief speed (leaky), about 2x tight. Kp 1,000 / Ti 10 chatters the fan (430 % travel per minute) in the wind; Kp 200 / Ti 30 holds; 5 s transmitter damping cuts fan travel 3x.
+
+### Scenario 6: DAT on a chilled water valve (2 Dec 2026)
+
+- Answers: 2-way valve only; simplified wet coil; rest accepted.
+- 12-segment counterflow coil, each segment water plus metal, plug flow; wet or dry per segment (enthalpy toward saturation at the node); UA calibrated to the design point; modified equal-percentage valve with authority 0.5.
+- Measured: gain 0.19 → 0.35 °F/% from 10,000 to 3,000 cfm on a humid day (0.20 → 0.67 dry); the cold-water front takes 40 s to 4.5 min to cross the coil. Same tuning overshoots about 3x at low load; derivative cuts the low-load overshoot 24 % → 3 % but kicks the valve on sensor noise.
+- `tools/run_offline.py` fixed for scenarios with "lowest" score peaks; `tests/test_tools.py` now runs it on every scenario file.
 
 ---
 
@@ -88,21 +135,21 @@ Run: `python -m pidsim configs/bench-1.yaml`
 | One bench per host PC | Decided in plan review. |
 | Default sizes: 20,000 cfm, 12 boxes, 1.5 in. setpoint, 3.5 in. high static trip | Plan defaults; confirm these against your lab's intent. |
 | Built phase 1 to 3 on one branch without pull requests between phases | Your call to keep moving straight through. |
+| IP address required on the command line, not in the config | Benches are on their own subnets; one config file runs on every PC. |
+| Work on branch `claude/zealous-mayer-l1yucy` (2 Dec 2026) | Owner's choice for the new account. |
+| New processes: one scenario at a time on PID-SIM-1 (2 Dec 2026) | The instructor picks the scenario and resets; the controller program for that process is loaded for the exercise, rather than every loop running side by side. |
+| One application with on-the-fly selectable scenarios, not a separate application per process (2 Dec 2026) | About 80 % of the program (BACnet, controller writes, trend, scores, page shell) is shared; a second copy would need every fix twice. |
+| New processes follow the same approach: design doc with numbered review questions and defaults, answers, then build (2 Dec 2026) | Same method as phases 1 to 3 and building_simulator. |
+| Batch demand changes clear per-box hand setpoints | "All boxes to X" should mean all boxes; a hand setpoint is a one-off disturbance. |
 
-Design plan artifact (on the original account): "PID Loop Tuning Simulator: Design Plan".
+Design plan: `docs/DESIGN_PLAN.md` (copied from the original account's artifact on 2 Dec 2026).
 
 ---
 
 ## 4. What is still open
 
-1. **Phase 4: bench test on the real ALC controller.** Edit `configs/bench-1.yaml` first:
-   - `host.address`: bench PC IP.
-   - `host.ip_network`: the network number WebCTRL uses for the bench IP network.
-   - `controller.device_instance`: your controller (placeholder is 240001).
-   - Create the Out_Of_Service points `duct_static`, `sf_status`, `hi_static` in the controller program.
-2. **Merge `physics-phase1` to the default branch** through a pull request and review.
-3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (90 s stroke). Overshoot there comes mainly from integral windup. Shorten `stroke_s` in the VAV schedule if you want that phase to bite harder.
+1. **Phase 4: bench test on the real ALC controller.** Per bench PC: `--address`, `--ip-network` (the number WebCTRL uses for that bench's IP network) and `--controller` (placeholder 240001). The controller program has `duct_static_1`, `sf_status_1`, `hi_static_1` as Out_Of_Service inputs. Measure the round trip and adjust write rates.
+2. **Next: model other processes for tuning practice.** One scenario at a time on PID-SIM-1; design doc with review questions first. Compared in `docs/SCENARIO_CANDIDATES.md`. **Scenario 2 built: HW converter with an oversized steam valve** (`docs/HW_CONVERTER_DESIGN.md`, measured numbers in its As built section). Next: bench test it with a trainee program on the ALC controller. **Scenario 3 built: mixed air temperature on the economizer dampers** (`docs/ECONOMIZER_MAT_DESIGN.md`, measured numbers in its As built section). Next: bench tests of scenarios 2 and 3 with trainee programs; remaining candidates A (building static), B (DAT on CHW valve). **Scenario 4 built: chiller minimum flow bypass** (`docs/MIN_FLOW_BYPASS_DESIGN.md`, measured numbers in its As built section). **Scenario 5 built: building static pressure on the relief fan** (`docs/BUILDING_STATIC_DESIGN.md`). **Scenario 6 built: DAT on a CHW valve** (`docs/DAT_CHW_VALVE_DESIGN.md`). All six candidates are built. Next: bench tests of scenarios 2-6 with trainee programs on the ALC controller.
+3. **Throttling-phase aggressiveness.** After the fan meets demand, static climbs only as fast as the box dampers close (now 150 s stroke). Overshoot there comes mainly from integral windup.
 4. **Ductwork layout, duct sizes and a real VAV schedule** to replace the CSV pressure drops.
-5. **Additional scenarios** with different process physics (only AHU fan start-up/static exists).
-6. **Confirm defaults and device numbering** (cfm, box count, setpoint, 4090000/4090001/5090) fit the lab plan.
-7. **Account move items:** the design plan artifact and the two screenshots live on the old account; copy them into the repo (for example `docs/`) so they travel with the code.
+5. **Variants of scenario 1** (oversized fan, sensor position, ramp times, noisy sensor, box distribution).

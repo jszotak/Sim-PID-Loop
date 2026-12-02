@@ -22,8 +22,13 @@ import yaml
 
 from .ahu_startup_static import AhuStartupStatic
 from .base import Scenario
+from .hw_converter import HwConverter
+from .economizer_mat import EconomizerMat
+from .min_flow_bypass import MinFlowBypass
+from .building_static import BuildingStatic
+from .dat_chw_valve import DatChwValve
 
-REGISTRY = {cls.TYPE: cls for cls in (AhuStartupStatic,)}
+REGISTRY = {cls.TYPE: cls for cls in (AhuStartupStatic, HwConverter, EconomizerMat, MinFlowBypass, BuildingStatic, DatChwValve)}
 
 
 def load_scenario(path: str | Path, seed: int | None = None, **param_overrides: Any) -> Scenario:
@@ -44,4 +49,4 @@ def load_scenario(path: str | Path, seed: int | None = None, **param_overrides: 
     return sc
 
 
-__all__ = ["REGISTRY", "Scenario", "load_scenario", "AhuStartupStatic"]
+__all__ = ["REGISTRY", "Scenario", "load_scenario", "AhuStartupStatic", "HwConverter", "EconomizerMat", "MinFlowBypass", "BuildingStatic", "DatChwValve"]

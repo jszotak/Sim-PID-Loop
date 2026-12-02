@@ -1,0 +1,28 @@
+# Scenario 5: building static pressure on the relief fan (docs/BUILDING_STATIC_DESIGN.md)
+#
+# The trainee's controller starts the relief fan (rlf_ss) and runs the building static
+# loop, DIRECT acting: bldg_static_1 (in. w.c.) in, relief fan speed (0-100 %) out.
+# Setpoint about 0.05 in. The AHU and its economizer run inside the simulator;
+# econ_pos_1 and sa_cfm_1 go to the controller for the relief fan enable.
+# Every value under params is optional; defaults are in pidsim/scenarios/building_static.py.
+
+scenario: building_static
+template: ../templates/pid_sim_building_static.yaml
+title: Building static, economizer opens (windy)
+description: >
+  Leaky building on a windy day, economizer at minimum. At 3 minutes it opens to
+  100 % over 90 s and pushes about 8,000 cfm more outside air in; at 10 minutes it
+  goes back to minimum.
+
+params:
+  econ_pct: 20
+  wind_in: 0.02
+  leak_c: 21850
+
+initial:
+  rlf_ss: false
+  rlf_spd_cmd: 0
+
+timeline:
+  - { at: 180, econ_to: 100 }
+  - { at: 600, econ_to: 20 }

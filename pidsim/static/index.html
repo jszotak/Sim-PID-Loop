@@ -71,6 +71,7 @@ input[type=number] { width: 80px; }
   vertical-align: middle; margin-right: 5px; }
 .legend span.dash::before { border-top-style: dashed; }
 .legend span.tick::before { width: 2px; height: 9px; border-top: 0; background: var(--c); }
+.legend span.band::before { height: 9px; border-top: 0; background: var(--grid); }
 canvas { display: block; width: 100%; }
 #tip { position: fixed; pointer-events: none; display: none; z-index: 10; background: var(--surface-1);
   border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px;
@@ -117,7 +118,7 @@ label.chk { display: inline-flex; gap: 5px; align-items: center; }
       <span class="seg" id="winSeg">
         <button data-win="120">2 min</button><button data-win="300" aria-pressed="true">5 min</button><button data-win="900">15 min</button><button data-win="1800">30 min</button>
       </span>
-      <label class="chk"><input type="checkbox" id="showTrue"> True static</label>
+      <label class="chk"><input type="checkbox" id="showTrue"> <span id="trueLbl">True static</span></label>
       <label class="chk"><input type="checkbox" id="showMark" checked> Score mark</label>
       <span class="muted">Overlay</span>
       <select id="overlaySel"><option value="">none</option></select>
@@ -125,41 +126,20 @@ label.chk { display: inline-flex; gap: 5px; align-items: center; }
       <a id="csvLink" href="/api/trend.csv" download><button type="button">Download CSV</button></a>
     </div>
 
-    <div class="panel">
-      <div class="panel-head"><span class="title">Duct static</span><span class="muted">in. w.c.</span>
-        <div class="legend">
-          <span style="--c:var(--series-1)">Static (transmitter)</span>
-          <span class="dash" style="--c:var(--text-secondary)">Setpoint</span>
-          <span id="lgTrue" style="--c:var(--series-3); display:none">True static</span>
-          <span id="lgOverlay" class="dash" style="--c:var(--series-7); display:none">Saved run</span>
-        </div></div>
-      <canvas id="cStatic" height="220" aria-label="Duct static pressure trend"></canvas>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><span class="title">Fan</span><span class="muted">%</span>
-        <div class="legend">
-          <span style="--c:var(--series-2)">Speed command (PID output)</span>
-          <span style="--c:var(--series-3)">Actual speed</span>
-          <span class="tick" style="--c:var(--text-secondary)">Command received</span>
-        </div></div>
-      <canvas id="cFan" height="150" aria-label="Fan speed trend"></canvas>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><span class="title">Airflow</span><span class="muted">cfm</span>
-        <div class="legend">
-          <span style="--c:var(--series-1)">Supply airflow</span>
-          <span class="dash" style="--c:var(--text-secondary)">VAV demand</span>
-        </div></div>
-      <canvas id="cFlow" height="120" aria-label="Airflow trend"></canvas>
-    </div>
+    <div id="panels"></div>
   </section>
 
-  <section class="card" aria-label="VAV boxes">
+  <section class="card" aria-label="VAV boxes" id="boxSection">
     <h2>VAV boxes <span class="muted">in duct order, fan first</span></h2>
     <table id="boxTable"><thead><tr>
       <th>Box</th><th class="num">Trunk pos.</th><th class="num">Branch loss</th><th>Damper</th>
       <th class="num">Damper %</th><th class="num">Airflow</th><th class="num">Setpoint</th><th class="num">Inlet static</th><th>State</th>
     </tr></thead><tbody></tbody></table>
+  </section>
+
+  <section class="card" id="tableSection" hidden>
+    <h2><span id="tableTitle"></span> <span class="muted" id="tableSub"></span></h2>
+    <div class="kv" id="sideTable"></div>
   </section>
 
   <section class="card">
@@ -170,16 +150,7 @@ label.chk { display: inline-flex; gap: 5px; align-items: center; }
 
 <aside class="stack">
   <section class="card" aria-label="Now">
-    <div class="tiles">
-      <div class="tile"><div class="l">Duct static</div><div class="v" id="tStatic">-</div></div>
-      <div class="tile"><div class="l">Setpoint</div><div class="v" id="tSp">-</div></div>
-      <div class="tile"><div class="l">Speed command</div><div class="v" id="tOut">-</div></div>
-      <div class="tile"><div class="l">Actual speed</div><div class="v" id="tSpeed">-</div></div>
-      <div class="tile"><div class="l">Process gain now</div><div class="v" id="tGain">-</div></div>
-      <div class="tile"><div class="l">Boxes satisfied</div><div class="v" id="tBoxes">-</div></div>
-      <div class="tile"><div class="l">Fan</div><div id="tFan"></div></div>
-      <div class="tile"><div class="l">High static switch</div><div id="tHs"></div></div>
-    </div>
+    <div class="tiles" id="tiles"></div>
   </section>
 
   <section class="card" aria-label="Tuning scores">
@@ -209,15 +180,116 @@ label.chk { display: inline-flex; gap: 5px; align-items: center; }
 
   <section class="card" aria-label="Disturbances">
     <h2>Disturbances</h2>
+    <div data-controls="ahu_startup_static">
     <div class="row-form">
       <span>VAV demand</span>
       <input type="number" id="demand" min="0" max="100" step="5"> <span class="muted">%</span>
       <button id="demandBtn">Apply</button>
     </div>
     <div class="row-form">
+      <span>One box</span>
+      <select id="boxSel"></select>
+      <input type="number" id="boxCfm" min="0" step="50" style="width:80px"> <span class="muted">cfm</span>
+      <button id="boxSpBtn">Set</button>
+      <button id="boxAutoBtn" title="This box follows the VAV demand again">Follow demand</button>
+    </div>
+    <div class="row-form">
       <button id="minBtn">Boxes to minimum</button>
       <button id="backBtn">Boxes back to demand</button>
       <button id="hsResetBtn">High static reset</button>
+    </div>
+    </div>
+    <div data-controls="economizer_mat" hidden>
+    <div class="row-form">
+      <span>OAT</span>
+      <input type="number" id="oatIn" min="-30" max="110" step="1" style="width:64px"> <span class="muted">°F</span>
+      <button id="oatBtn">Apply</button>
+      <span>RAT</span>
+      <input type="number" id="ratIn" min="50" max="90" step="1" style="width:56px"> <span class="muted">°F</span>
+      <button id="ratBtn">Apply</button>
+    </div>
+    <div class="row-form">
+      <span>OAT ramp</span>
+      <input type="number" id="rampIn" min="-60" max="60" step="1" value="20" style="width:56px"> <span class="muted">°F/h</span>
+      <button id="rampBtn">Start</button>
+      <button id="rampStopBtn">Stop</button>
+    </div>
+    <div class="row-form">
+      <button id="gustBtn">Gusty wind (2 min)</button>
+      <button id="frzResetBtn">Freezestat reset</button>
+    </div>
+    </div>
+    <div data-controls="min_flow_bypass" hidden>
+    <div class="row-form">
+      <span>Building load</span>
+      <input type="number" id="bLoad" min="0" max="100" step="5" style="width:60px"> <span class="muted">%</span>
+      <span>over</span>
+      <input type="number" id="bLoadS" min="0" max="3600" step="10" value="30" style="width:60px"> <span class="muted">s</span>
+      <button id="bLoadBtn">Ramp</button>
+    </div>
+    <div class="row-form">
+      <button id="ahuBtn">AHU shuts down (−20 % now)</button>
+      <button id="recycleBtn">Clear chiller restart delay</button>
+    </div>
+    <div class="row-form">
+      <span>Pump DP setpoint</span>
+      <input type="number" id="dpSp" min="3" max="30" step="0.5" style="width:60px"> <span class="muted">psi</span>
+      <button id="dpSpBtn">Apply</button>
+    </div>
+    </div>
+    <div data-controls="building_static" hidden>
+    <div class="row-form">
+      <span>Economizer to</span>
+      <input type="number" id="econTo" min="0" max="100" step="10" value="100" style="width:60px"> <span class="muted">%</span>
+      <button id="econBtn">Go (90 s)</button>
+    </div>
+    <div class="row-form">
+      <span>Supply airflow</span>
+      <input type="number" id="saIn" min="0" max="15000" step="500" style="width:80px"> <span class="muted">cfm</span>
+      <button id="saBtn">Apply</button>
+    </div>
+    <div class="row-form">
+      <button id="doorsBtn">Lobby doors (15 s)</button>
+      <button id="exhOnBtn">Exhaust fans on</button>
+      <button id="exhOffBtn">Exhaust fans off</button>
+      <button id="bGustBtn">Gusty (2 min)</button>
+    </div>
+    </div>
+    <div data-controls="dat_chw_valve" hidden>
+    <div class="row-form">
+      <span>Airflow to</span>
+      <input type="number" id="dCfm" min="0" max="12000" step="500" style="width:80px"> <span class="muted">cfm over</span>
+      <input type="number" id="dCfmS" min="0" max="3600" step="60" value="300" style="width:60px"> <span class="muted">s</span>
+      <button id="dCfmBtn">Ramp</button>
+    </div>
+    <div class="row-form">
+      <span>MAT</span>
+      <input type="number" id="dMat" min="50" max="100" step="1" style="width:56px"> <span class="muted">°F</span>
+      <button id="dMatBtn">Apply</button>
+      <span>CHWS</span>
+      <input type="number" id="dChws" min="36" max="60" step="1" style="width:56px"> <span class="muted">°F</span>
+      <button id="dChwsBtn">Apply</button>
+    </div>
+    <div class="row-form">
+      <span>CHW DP</span>
+      <input type="number" id="dDp" min="0" max="30" step="1" style="width:56px"> <span class="muted">psi</span>
+      <button id="dDpBtn">Apply</button>
+    </div>
+    </div>
+    <div data-controls="hw_converter" hidden>
+    <div class="row-form">
+      <span>Building load</span>
+      <input type="number" id="load" min="0" max="120" step="5"> <span class="muted">%</span>
+      <button id="loadBtn">Apply</button>
+    </div>
+    <div class="row-form">
+      <span>Steam dips to</span>
+      <input type="number" id="dipPsig" min="0.5" max="15" step="1" value="8" style="width:60px"> <span class="muted">psig</span>
+      <button id="dipBtn">Start dip</button>
+    </div>
+    <div class="row-form">
+      <button id="hlResetBtn">High limit reset</button>
+    </div>
     </div>
     <div id="actionMsg" class="err"></div>
   </section>
@@ -280,24 +352,26 @@ async function pollTrend() {
 }
 
 // ----- charts ----------------------------------------------------------------------
-const panels = [
-  { id: "cStatic", fixedMin: 0, minSpan: 0.5, unit: "in.", digits: 2,
-    series: (s) => [
-      { key: "pv", label: "Static", color: "--series-1", width: 2 },
-      { key: "sp", label: "Setpoint", color: "--text-secondary", width: 1.5, dash: [6, 4] },
-      ...($("showTrue").checked ? [{ key: "true", label: "True static", color: "--series-3", width: 1 }] : []),
-    ], overlay: "pv" },
-  { id: "cFan", fixedMin: 0, fixedMax: 100, unit: "%", digits: 1, ticks: true,
-    series: () => [
-      { key: "out", label: "Command", color: "--series-2", width: 2, step: true },
-      { key: "speed", label: "Actual", color: "--series-3", width: 2 },
-    ], overlay: "out" },
-  { id: "cFlow", fixedMin: 0, minSpan: 2000, unit: "cfm", digits: 0,
-    series: () => [
-      { key: "cfm", label: "Supply", color: "--series-1", width: 2 },
-      { key: "demand", label: "Demand", color: "--text-secondary", width: 1.5, dash: [6, 4] },
-    ] },
-];
+let panels = [];          // from the scenario's page spec (state.page)
+let page = { panels: [], tip: [], scores: { digits: 2, iae_units: "", peaks: [] } };
+let pageKey = "";
+
+function buildPanels(pg) {
+  page = pg;
+  $("trueLbl").textContent = pg.true_label || "True value";
+  $("panels").innerHTML = pg.panels.map((p) => `<div class="panel">
+    <div class="panel-head"><span class="title">${escapeHtml(p.title)}</span><span class="muted">${escapeHtml(p.units)}</span>
+    <div class="legend">` +
+    p.series.map((s) => `<span class="${s.dash ? "dash" : ""}" ${s.optional ? 'data-opt="1"' : ""} style="--c:var(${s.color})${s.optional ? "; display:none" : ""}">${escapeHtml(s.label)}</span>`).join("") +
+    (p.band ? `<span class="band">${escapeHtml(p.band_label || "")}</span>` : "") +
+    (p.ticks ? `<span class="tick" style="--c:var(--text-secondary)">Command received</span>` : "") +
+    (p.overlay === "pv" ? `<span class="dash ovl" style="--c:var(--series-7); display:none">Saved run</span>` : "") +
+    `</div></div><canvas id="${p.id}" height="${p.height}" aria-label="${escapeHtml(p.title)} trend"></canvas></div>`).join("");
+  panels = pg.panels;
+  for (const p of panels) { const cv = $(p.id); cv.addEventListener("mousemove", onHover); cv.addEventListener("mouseleave", hideTip); }
+}
+
+function seriesOf(p) { return p.series.filter((s) => !s.optional || $("showTrue").checked); }
 const PAD = { l: 52, r: 64, t: 6, b: 20 };
 
 function niceStep(span, n) {
@@ -319,8 +393,8 @@ function overlayRun() { const n = $("overlaySel").value; return runs.find((r) =>
 function draw() {
   const { pts, t0, t1 } = visible();
   const run = overlayRun();
-  $("lgTrue").style.display = $("showTrue").checked ? "" : "none";
-  $("lgOverlay").style.display = run ? "" : "none";
+  for (const el of $("panels").querySelectorAll("[data-opt]")) el.style.display = $("showTrue").checked ? "" : "none";
+  for (const el of $("panels").querySelectorAll(".ovl")) el.style.display = run ? "" : "none";
   for (const p of panels) drawPanel(p, pts, t0, t1, run);
 }
 
@@ -332,15 +406,21 @@ function drawPanel(p, pts, t0, t1, run) {
   const g = cv.getContext("2d");
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, H);
-  const series = p.series();
+  const series = seriesOf(p);
   const runPts = run && p.overlay ? run.samples.map((s) => ({ t: s.t + mark.t, v: s[p.overlay] })) : [];
   // y range
   let lo = p.fixedMin ?? Infinity, hi = p.fixedMax ?? -Infinity;
   if (p.fixedMax === undefined) {
     for (const s of pts) for (const se of series) { const v = s[se.key]; if (v !== null && v !== undefined) { hi = Math.max(hi, v); lo = Math.min(lo, v); } }
     for (const r of runPts) if (r.t >= t0 && r.v != null) hi = Math.max(hi, r.v);
-    if (!Number.isFinite(hi)) hi = p.minSpan;
-    hi = Math.max(hi * 1.1, (lo || 0) + p.minSpan);
+    if (!Number.isFinite(hi)) hi = (Number.isFinite(lo) ? lo : 0) + p.minSpan;
+    if (p.fixedMin === undefined && Number.isFinite(lo)) {
+      const pad = Math.max((hi - lo) * 0.08, p.minSpan * 0.1);
+      lo -= pad; hi += pad;
+      if (hi - lo < p.minSpan) { const mid = (hi + lo) / 2; lo = mid - p.minSpan / 2; hi = mid + p.minSpan / 2; }
+    } else {
+      hi = Math.max(hi * 1.1, (lo || 0) + p.minSpan);
+    }
   }
   if (!Number.isFinite(lo)) lo = 0;
   const x0 = PAD.l, x1 = W - PAD.r, y0 = H - PAD.b, y1 = PAD.t;
@@ -374,13 +454,20 @@ function drawPanel(p, pts, t0, t1, run) {
     g.save(); g.setLineDash([2, 3]); g.strokeStyle = css("--text-secondary");
     g.beginPath(); g.moveTo(x, y1); g.lineTo(x, y0); g.stroke(); g.restore();
   }
-  // high static trip shading on the static panel
-  if (p.id === "cStatic") {
+  // a band of the output that does nothing (e.g. the steam valve's dead band)
+  if (p.band) {
+    g.fillStyle = css("--grid"); g.globalAlpha = 0.6;
+    g.fillRect(x0, Y(p.band[1]), x1 - x0, Y(p.band[0]) - Y(p.band[1]));
+    g.globalAlpha = 1;
+  }
+  // safety trip shading (high static, high limit) on the PV panel
+  const tf = page.trip_field;
+  if (p.trip && tf) {
     g.fillStyle = css("--critical"); g.globalAlpha = 0.08;
     let start = null;
     for (const s of pts) {
-      if (!s.hs_ok && start === null) start = s.t;
-      if (s.hs_ok && start !== null) { g.fillRect(X(start), y1, X(s.t) - X(start), y0 - y1); start = null; }
+      if (!s[tf] && start === null) start = s.t;
+      if (s[tf] && start !== null) { g.fillRect(X(start), y1, X(s.t) - X(start), y0 - y1); start = null; }
     }
     if (start !== null) g.fillRect(X(start), y1, x1 - X(start), y0 - y1);
     g.globalAlpha = 1;
@@ -452,15 +539,10 @@ function onHover(ev) {
   hoverT = m.t0 + (x - m.x0) / (m.x1 - m.x0) * (m.t1 - m.t0);
   const s = nearest(visible().pts, hoverT);
   if (!s) return;
-  const rows = [
-    ["--series-1", "Static", fmt(s.pv, 3) + " in."], ["--text-secondary", "Setpoint", s.sp == null ? "-" : fmt(s.sp, 2) + " in."],
-    ["--series-3", "True static", fmt(s.true, 3) + " in."], ["--series-2", "Command", fmt(s.out, 1) + " %"],
-    ["--series-3", "Actual speed", fmt(s.speed, 1) + " %"], ["--series-1", "Airflow", fmt(s.cfm, 0) + " cfm"],
-    ["--text-secondary", "Demand", fmt(s.demand, 0) + " cfm"], ["", "Discharge", fmt(s.discharge, 2) + " in."],
-    ["", "Boxes satisfied", fmt(s.satisfied, 0)], ["", "Gain", fmt(s.gain, 4) + " in./%"],
-  ];
+  const rows = page.tip.map(([c, l, k, d, u]) => [c, l, s[k] == null ? "-" : fmt(s[k], d) + u]);
+  const tripped = page.trip_field && !s[page.trip_field];
   const tip = $("tip");
-  tip.innerHTML = `<div class="muted">${s.t.toFixed(1)} s${s.cmd ? " · command received" : ""}${s.hs_ok ? "" : " · HIGH STATIC TRIPPED"}</div>` +
+  tip.innerHTML = `<div class="muted">${s.t.toFixed(1)} s${s.cmd ? " · command received" : ""}${tripped ? " · " + page.trip_text : ""}</div>` +
     rows.map(([c, l, v]) => `<div class="row"><span>${c ? `<i class="sw" style="--c:var(${c})"></i>` : ""}${l}</span><b>${v}</b></div>`).join("");
   tip.style.display = "block";
   const tw = tip.offsetWidth;
@@ -469,8 +551,6 @@ function onHover(ev) {
   draw();
 }
 function hideTip() { hoverT = null; $("tip").style.display = "none"; draw(); }
-for (const p of panels) { const cv = $(p.id); cv.addEventListener("mousemove", onHover); cv.addEventListener("mouseleave", hideTip); }
-
 // ----- state, scores, runs --------------------------------------------------------
 function statusHtml(ok, good, bad, warn) {
   const c = ok ? "--good" : (warn ? "--warning" : "--critical");
@@ -483,31 +563,52 @@ async function pollState() {
   try { st = await (await fetch("/api/state" + q())).json(); } catch (e) { return; }
   state = st;
   const s = st.signals, u = st.unit, h = st.host;
+  const key = JSON.stringify(st.page);
+  if (key !== pageKey) {
+    pageKey = key;
+    buildPanels(st.page);
+    for (const el of document.querySelectorAll("[data-controls]")) el.hidden = el.dataset.controls !== st.page.controls;
+    draw();
+  }
   $("unitName").textContent = `${u.name} · device ${u.device_instance}`;
   $("scenarioTitle").textContent = u.scenario;
   $("simTime").textContent = `t = ${u.sim_time.toFixed(1)} s`;
-  $("hostInfo").textContent = `${h.name} · router ${h.device_instance} · network ${h.virtual_network}` +
+  $("hostInfo").textContent = `${h.name} · ${h.demo ? "" : h.address + " (IP network " + h.ip_network + ") · "}router ${h.device_instance} · network ${h.virtual_network}` +
     (h.demo ? " · DEMO" : "") + (h.speed !== 1 ? ` · ${h.speed}× speed` : "") + (h.paused ? " · PAUSED" : "");
   $("pauseBtn").textContent = h.paused ? "Resume" : "Pause";
   const ctl = st.controller;
   $("linkInfo").textContent = `controller ${ctl.device_instance}: ${ctl.status}`;
-  $("tStatic").textContent = fmt(s.duct_static, 2) + " in.";
-  $("tSp").textContent = st.loop.setpoint == null ? "not written" : fmt(st.loop.setpoint, 2) + " in.";
-  $("tOut").textContent = fmt(st.loop.output, 1) + " %";
-  $("tSpeed").textContent = fmt(s.sf_speed, 1) + " %";
-  $("tGain").textContent = fmt(s.process_gain, 3) + " in./%";
-  $("tBoxes").textContent = `${s.boxes_satisfied} / ${st.boxes.length}`;
-  $("tFan").innerHTML = statusHtml(s.sf_status, "Running", st.inputs.sf_ss ? "Not proven" : "Off", !st.inputs.sf_ss);
-  $("tHs").innerHTML = statusHtml(s.hi_static, "Normal", "Tripped");
-  if (document.activeElement !== $("demand")) $("demand").value = st.params.demand_pct;
+  $("tiles").innerHTML = st.tiles.map((x) => `<div class="tile"><div class="l">${escapeHtml(x.label)}</div>` +
+    (x.status ? `<div>${statusHtml(x.status.ok, x.status.good, x.status.bad, x.status.warn)}</div>` : `<div class="v">${escapeHtml(x.text)}</div>`) + `</div>`).join("");
+  if (st.params.demand_pct !== undefined && document.activeElement !== $("demand")) $("demand").value = st.params.demand_pct;
+  if (st.params.load_pct !== undefined && document.activeElement !== $("load")) $("load").value = st.params.load_pct;
+  if (st.params.dp_sp_psi !== undefined && document.activeElement !== $("dpSp")) $("dpSp").value = st.params.dp_sp_psi;
+  if (st.params.dp_sp_psi !== undefined && document.activeElement !== $("bLoad")) $("bLoad").value = Number(st.params.load_pct).toFixed(0);
+  if (st.params.sa_cfm !== undefined && document.activeElement !== $("saIn")) $("saIn").value = Number(st.params.sa_cfm).toFixed(0);
+  if (st.params.chws_f !== undefined) {
+    if (document.activeElement !== $("dCfm")) $("dCfm").value = Number(st.params.sa_cfm).toFixed(0);
+    if (document.activeElement !== $("dMat")) $("dMat").value = st.params.mat_f;
+    if (document.activeElement !== $("dChws")) $("dChws").value = st.params.chws_f;
+    if (document.activeElement !== $("dDp")) $("dDp").value = st.params.dp_psi;
+  }
+  if (st.params.oat_f !== undefined && document.activeElement !== $("oatIn")) $("oatIn").value = Number(st.params.oat_f).toFixed(1);
+  if (st.params.rat_f !== undefined && document.activeElement !== $("ratIn")) $("ratIn").value = st.params.rat_f;
+  $("tableSection").hidden = !st.table;
+  if (st.table) {
+    $("tableTitle").textContent = st.table.title;
+    $("tableSub").textContent = st.table.subtitle || "";
+    $("sideTable").innerHTML = st.table.rows.map(([k, v]) => `<div>${escapeHtml(k)}</div><div>${escapeHtml(v)}</div>`).join("");
+  }
+  $("boxSection").hidden = !st.boxes.length;
   // boxes
   $("boxTable").querySelector("tbody").innerHTML = st.boxes.map((b) => {
     const label = b.starved ? `<span class="status" style="--c:var(--warning)"><i></i>! Starved</span>`
       : b.satisfied ? (b.pos < 98 ? "Throttling" : "Satisfied") : (b.cfm > b.sp ? "Over, closing" : "Opening");
     return `<tr><td>${b.tag}</td><td class="num">${b.trunk_position.toFixed(2)}</td><td class="num">${b.branch_loss_in.toFixed(2)} in.</td>
       <td><div class="bar" title="${b.pos}%"><div style="width:${b.pos}%"></div></div></td><td class="num">${b.pos.toFixed(0)}</td>
-      <td class="num">${b.cfm.toFixed(0)}</td><td class="num">${b.sp.toFixed(0)}</td><td class="num">${b.inlet.toFixed(2)} in.</td><td>${label}</td></tr>`;
+      <td class="num">${b.cfm.toFixed(0)}</td><td class="num">${b.sp.toFixed(0)}${b.manual_sp ? ' <span class="muted" title="Set by hand; a demand change or Boxes to minimum clears it">(hand)</span>' : ""}</td><td class="num">${b.inlet.toFixed(2)} in.</td><td>${label}</td></tr>`;
   }).join("");
+  if (st.boxes.length) syncBoxSel(st.boxes);
   // events
   $("events").innerHTML = st.events.map((e) => `<div><span class="muted">${e.t} · ${e.sim.toFixed ? e.sim.toFixed(1) : e.sim} s</span> ${escapeHtml(e.text)}</div>`).join("");
   // bacnet
@@ -525,6 +626,26 @@ async function pollState() {
   if (!scenariosLoaded) loadScenarios();
 }
 
+function syncBoxSel(boxes) {
+  const sel = $("boxSel");
+  const tags = boxes.map((b) => b.tag).join(",");
+  if (sel.dataset.tags !== tags) {
+    const keep = sel.value;
+    sel.innerHTML = boxes.map((b) => `<option>${escapeHtml(b.tag)}</option>`).join("");
+    if (keep && tags.split(",").includes(keep)) sel.value = keep;
+    sel.dataset.tags = tags;
+  }
+  const b = boxes.find((x) => x.tag === sel.value);
+  if (b) {
+    $("boxCfm").max = b.max_cfm;
+    $("boxCfm").placeholder = `0-${b.max_cfm.toFixed(0)}`;
+    if (document.activeElement !== $("boxCfm") && $("boxCfm").dataset.box !== b.tag) {
+      $("boxCfm").value = b.sp.toFixed(0);
+      $("boxCfm").dataset.box = b.tag;
+    }
+  }
+}
+
 function escapeHtml(t) { return String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 function buildFaults(st) {
@@ -532,7 +653,7 @@ function buildFaults(st) {
   for (const f of st.faults) (groups[f.group] ||= []).push(f);
   $("faults").innerHTML = Object.entries(groups).map(([g, fs]) => `<div class="muted" style="margin-top:4px">${g}</div>` +
     fs.map((f) => `<div class="row-form"><label class="chk"><input type="checkbox" data-fault="${f.name}"> ${escapeHtml(f.label)}</label>` +
-      (f.kind === "number" ? ` <input type="number" data-fault-value="${f.name}" value="${f.value ?? 1}" min="1" step="1" style="width:60px">` : "") + `</div>`).join("")).join("");
+      (f.kind === "number" ? ` <input type="number" data-fault-value="${f.name}" value="${f.value ?? 1}" step="any" style="width:70px">` : "") + `</div>`).join("")).join("");
   for (const cb of $("faults").querySelectorAll("input[type=checkbox]")) {
     cb.addEventListener("change", async () => {
       const v = $("faults").querySelector(`[data-fault-value="${cb.dataset.fault}"]`);
@@ -550,11 +671,12 @@ function syncFaults(st) {
 }
 
 function buildParams(st) {
-  $("params").innerHTML = st.param_info.map((p) => `<div class="row-form"><span style="flex:1">${escapeHtml(p.label)}</span>
-    <input type="number" data-param="${p.name}" value="${p.value}" step="any" ${p.minimum != null ? `min="${p.minimum}"` : ""} ${p.maximum != null ? `max="${p.maximum}"` : ""}>
-    <span class="muted" style="width:28px">${p.units}</span></div>`).join("") +
+  $("params").innerHTML = st.param_info.map((p) => `<div class="row-form"><span style="flex:1">${escapeHtml(p.label)}</span>` +
+    (p.choices ? `<select data-param="${p.name}">${p.choices.map((c) => `<option ${c === p.value ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}</select>`
+      : `<input type="number" data-param="${p.name}" value="${p.value}" step="any" ${p.minimum != null ? `min="${p.minimum}"` : ""} ${p.maximum != null ? `max="${p.maximum}"` : ""}>`) +
+    `<span class="muted" style="width:28px">${p.units}</span></div>`).join("") +
     `<div class="muted" style="font-size:12px">Changes apply now and last until the next Reset.</div>`;
-  for (const inp of $("params").querySelectorAll("input")) inp.addEventListener("change", () => post("/api/param", { name: inp.dataset.param, value: inp.value }));
+  for (const inp of $("params").querySelectorAll("input, select")) inp.addEventListener("change", () => post("/api/param", { name: inp.dataset.param, value: inp.value }));
   paramsBuilt = true;
 }
 
@@ -572,12 +694,13 @@ async function pollScores() {
   try { r = await (await fetch("/api/scores" + q(sp ? { sp } : {}))).json(); } catch (e) { return; }
   $("markLabel").textContent = `since ${r.mark} at ${r.mark_t.toFixed(1)} s`;
   const sc = r.scores;
-  if (!sc) { $("scores").innerHTML = `<div>Setpoint</div><div>${r.setpoint == null ? "write LOOP_SP or enter one below" : fmt(r.setpoint, 2) + " in."}</div>`; return; }
+  const ps = page.scores, pu = " " + (page.pv ? page.pv.units : "");
+  if (!sc) { $("scores").innerHTML = `<div>Setpoint</div><div>${r.setpoint == null ? "write LOOP_SP or enter one below" : fmt(r.setpoint, ps.digits) + pu}</div>`; return; }
   const rows = [
-    ["Setpoint", fmt(r.setpoint, 2) + " in."], ["Rise time (90 %)", sc.rise_s == null ? "not reached" : fmt(sc.rise_s, 1) + " s"],
+    ["Setpoint", fmt(r.setpoint, ps.digits) + pu], ["Rise time (90 %)", sc.rise_s == null ? "not reached" : fmt(sc.rise_s, 1) + " s"],
     ["Overshoot", sc.overshoot_pct == null ? "-" : fmt(sc.overshoot_pct, 1) + " %"], ["Settling (±5 %)", sc.settle_s == null ? "not settled" : fmt(sc.settle_s, 1) + " s"],
-    ["IAE", fmt(sc.iae, 1) + " in.·s"], ["Oscillation period", sc.period_s == null ? "none" : fmt(sc.period_s, 1) + " s"],
-    ["Peak static", fmt(r.peak_pv, 2) + " in."], ["Peak discharge", fmt(r.peak_discharge, 2) + " in."],
+    ["IAE", fmt(sc.iae, 1) + " " + ps.iae_units], ["Oscillation period", sc.period_s == null ? "none" : fmt(sc.period_s, 1) + " s"],
+    ...ps.peaks.map(([l, k, d, u]) => [l, fmt(r[k], d) + u]),
     ["Command interval", r.cmd_interval_s == null ? "-" : fmt(r.cmd_interval_s, 2) + " s"],
   ];
   $("scores").innerHTML = rows.map(([k, v]) => `<div>${k}</div><div>${v}</div>`).join("");
@@ -611,9 +734,35 @@ $("saveRun").addEventListener("click", async () => { await post("/api/runs", { n
 $("clearRuns").addEventListener("click", async () => { await post("/api/runs/clear", {}); loadRuns(); });
 $("resetBtn").addEventListener("click", async () => { await post("/api/reset", { scenario: $("scenarioSel").value }); samples = []; seq = 0; faultsBuilt = paramsBuilt = false; pollState(); });
 $("demandBtn").addEventListener("click", () => post("/api/action", { name: "set_demand", value: Number($("demand").value) }));
+$("boxSel").addEventListener("change", () => { $("boxCfm").dataset.box = ""; if (state) syncBoxSel(state.boxes); });
+$("boxSpBtn").addEventListener("click", () => post("/api/action", { name: "box_sp", value: { box: $("boxSel").value, cfm: Number($("boxCfm").value) } }).then(pollState));
+$("boxAutoBtn").addEventListener("click", () => { $("boxCfm").dataset.box = ""; post("/api/action", { name: "box_sp", value: { box: $("boxSel").value, cfm: null } }).then(pollState); });
 $("minBtn").addEventListener("click", () => post("/api/action", { name: "boxes_to_min", value: true }));
 $("backBtn").addEventListener("click", () => post("/api/action", { name: "boxes_to_min", value: false }));
 $("hsResetBtn").addEventListener("click", () => post("/api/action", { name: "hs_reset" }));
+$("loadBtn").addEventListener("click", () => post("/api/action", { name: "set_load", value: Number($("load").value) }));
+$("dipBtn").addEventListener("click", () => post("/api/action", { name: "steam_dip", value: Number($("dipPsig").value) }));
+$("hlResetBtn").addEventListener("click", () => post("/api/action", { name: "hl_reset" }));
+$("dCfmBtn").addEventListener("click", () => post("/api/action", { name: "airflow_ramp", value: { to: Number($("dCfm").value), s: Number($("dCfmS").value) } }));
+$("dMatBtn").addEventListener("click", () => post("/api/action", { name: "set_mat", value: Number($("dMat").value) }));
+$("dChwsBtn").addEventListener("click", () => post("/api/action", { name: "set_chws", value: Number($("dChws").value) }));
+$("dDpBtn").addEventListener("click", () => post("/api/action", { name: "set_dp", value: Number($("dDp").value) }));
+$("econBtn").addEventListener("click", () => post("/api/action", { name: "econ_to", value: Number($("econTo").value) }));
+$("saBtn").addEventListener("click", () => post("/api/action", { name: "set_sa", value: Number($("saIn").value) }));
+$("doorsBtn").addEventListener("click", () => post("/api/action", { name: "doors", value: true }));
+$("exhOnBtn").addEventListener("click", () => post("/api/action", { name: "exhaust", value: true }));
+$("exhOffBtn").addEventListener("click", () => post("/api/action", { name: "exhaust", value: false }));
+$("bGustBtn").addEventListener("click", () => post("/api/action", { name: "gust_burst", value: true }));
+$("bLoadBtn").addEventListener("click", () => post("/api/action", { name: "load_ramp", value: { to: Number($("bLoad").value), s: Number($("bLoadS").value) } }));
+$("ahuBtn").addEventListener("click", () => post("/api/action", { name: "ahu_shutdown" }));
+$("recycleBtn").addEventListener("click", () => post("/api/action", { name: "clear_recycle" }));
+$("dpSpBtn").addEventListener("click", () => post("/api/action", { name: "set_dp_sp", value: Number($("dpSp").value) }));
+$("oatBtn").addEventListener("click", () => post("/api/action", { name: "set_oat", value: Number($("oatIn").value) }));
+$("ratBtn").addEventListener("click", () => post("/api/action", { name: "set_rat", value: Number($("ratIn").value) }));
+$("rampBtn").addEventListener("click", () => post("/api/action", { name: "oat_ramp", value: Number($("rampIn").value) }));
+$("rampStopBtn").addEventListener("click", () => post("/api/action", { name: "oat_ramp", value: 0 }));
+$("gustBtn").addEventListener("click", () => post("/api/action", { name: "gust_burst", value: true }));
+$("frzResetBtn").addEventListener("click", () => post("/api/action", { name: "frz_reset" }));
 window.addEventListener("resize", draw);
 
 pollState(); loadRuns(); pollTrend(); pollScores();

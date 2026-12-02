@@ -49,6 +49,14 @@ class AhuStartupStatic(Scenario):
     PV = "duct_static"
     OUTPUT = "sf_spd_cmd"
     SETPOINT_INPUT = "loop_sp"
+    PV_UNITS = "in."
+    SCORE_BAND_MIN = 0.05
+    TRUE_SIGNAL = "duct_static_actual"
+    TREND_FIELDS = [("speed", "sf_speed"), ("cfm", "sf_cfm"), ("demand", "vav_demand_cfm"),
+                    ("discharge", "discharge_static"), ("satisfied", "boxes_satisfied"), ("gain", "process_gain"),
+                    ("hs_ok", "hi_static"), ("running", "sf_status")]
+    TRIP_FIELD = "hs_ok"
+    PEAKS = [("discharge", "peak_discharge")]
 
     DEFAULTS: Dict[str, Any] = {
         # fan and unit
@@ -122,7 +130,7 @@ class AhuStartupStatic(Scenario):
         FaultDef("box_hunting", "VAV box flow loop hunting (value = box number)", "VAV boxes",
                  kind="number", default=1.0),
     ]
-    ACTIONS = ["hs_reset", "set_demand", "boxes_to_min"]
+    ACTIONS = ["hs_reset", "set_demand", "boxes_to_min", "box_sp"]
 
     def __init__(self, params: Optional[Dict[str, Any]] = None, seed: Optional[int] = None,
                  timeline: Optional[List[Dict[str, Any]]] = None, boxes: Optional[List[VavBox]] = None):
@@ -167,6 +175,44 @@ class AhuStartupStatic(Scenario):
         for b in self.boxes:
             b.set_demand(0.0 if self._boxes_to_min else self.p["demand_pct"])
 
+    def _clear_box_setpoints(self) -> None:
+        """A batch change (demand %, boxes to minimum / back) takes every box back from a hand setpoint."""
+        manual = [b.tag for b in self.boxes if b.sp_override is not None]
+        for b in self.boxes:
+            b.sp_override = None
+        if manual:
+            self.log(f"hand setpoints cleared: {', '.join(manual)}")
+
+    def find_box(self, ref: Any) -> VavBox:
+        """A box by tag ('VAV-3') or number (3)."""
+        text = str(ref).strip()
+        for b in self.boxes:
+            if b.tag.lower() == text.lower():
+                return b
+        if text.isdigit():
+            n = int(text)
+            tagged = [b for b in self.boxes if b.tag.endswith(f"-{n}")]
+            if tagged:
+                return tagged[0]
+            if 1 <= n <= len(self.boxes):
+                return self.boxes[n - 1]
+        raise ValueError(f"no VAV box {ref!r}")
+
+    def set_box_sp(self, ref: Any, cfm: Optional[float]) -> None:
+        """Set one box's airflow setpoint by hand (0 to its max cfm), or None to follow the demand again."""
+        b = self.find_box(ref)
+        if cfm is None:
+            b.sp_override = None
+            self._apply_demand()
+            self.log(f"{b.tag} airflow setpoint back to demand ({b.flow_sp:.0f} cfm)")
+            return
+        cfm = float(cfm)
+        if not 0.0 <= cfm <= b.box_max_cfm:
+            raise ValueError(f"{b.tag}: airflow setpoint must be 0-{b.box_max_cfm:.0f} cfm")
+        b.sp_override = cfm
+        self._apply_demand()
+        self.log(f"{b.tag} airflow setpoint {cfm:.0f} cfm (by hand)")
+
     def set_param(self, name: str, value: Any) -> None:
         super().set_param(name, value)
         p = self.p
@@ -185,12 +231,23 @@ class AhuStartupStatic(Scenario):
             self.hs_latched = False
             self.log("high static switch reset")
         elif name == "set_demand":
+            self._clear_box_setpoints()
             self.set_param("demand_pct", float(value))
             self.log(f"VAV demand {float(value):.0f} %")
         elif name == "boxes_to_min":
             self._boxes_to_min = bool(value) if value is not None else True
+            self._clear_box_setpoints()
             self._apply_demand()
             self.log("VAV boxes to minimum" if self._boxes_to_min else "VAV boxes back to demand")
+        elif name == "box_sp":
+            # {"box": "VAV-3", "cfm": 1200} from the page; "VAV-3=1200" or "VAV-3=demand" in a timeline
+            if isinstance(value, dict):
+                ref, cfm = value.get("box"), value.get("cfm")
+            else:
+                ref, _, cfm = str(value).partition("=")
+            if cfm in (None, "", "demand", "auto"):
+                cfm = None
+            self.set_box_sp(ref, cfm)
         else:
             raise KeyError(f"{self.TYPE}: no action named {name!r}")
 
@@ -316,9 +373,55 @@ class AhuStartupStatic(Scenario):
         s["boxes_starved"] = sum(1 for b in self.boxes if b.starved)
         s["process_gain"] = round(self.gain, 4)
 
+    def page_spec(self) -> Dict[str, Any]:
+        return {
+            "pv": {"label": "Static", "units": "in.", "digits": 2},
+            "true_label": "True static",
+            "trip_text": "HIGH STATIC TRIPPED",
+            "panels": [
+                {"id": "cStatic", "title": "Duct static", "units": "in. w.c.", "height": 220, "fixedMin": 0,
+                 "minSpan": 0.5, "digits": 2, "overlay": "pv", "trip": True, "series": [
+                     {"key": "pv", "label": "Static (transmitter)", "color": "--series-1", "width": 2},
+                     {"key": "sp", "label": "Setpoint", "color": "--text-secondary", "width": 1.5, "dash": [6, 4]},
+                     {"key": "true", "label": "True static", "color": "--series-3", "width": 1, "optional": True}]},
+                {"id": "cFan", "title": "Fan", "units": "%", "height": 150, "fixedMin": 0, "fixedMax": 100,
+                 "digits": 1, "ticks": True, "overlay": "out", "series": [
+                     {"key": "out", "label": "Speed command (PID output)", "color": "--series-2", "width": 2, "step": True},
+                     {"key": "speed", "label": "Actual speed", "color": "--series-3", "width": 2}]},
+                {"id": "cFlow", "title": "Airflow", "units": "cfm", "height": 120, "fixedMin": 0, "minSpan": 2000,
+                 "digits": 0, "series": [
+                     {"key": "cfm", "label": "Supply airflow", "color": "--series-1", "width": 2},
+                     {"key": "demand", "label": "VAV demand", "color": "--text-secondary", "width": 1.5, "dash": [6, 4]}]},
+            ],
+            "tip": [["--series-1", "Static", "pv", 3, " in."], ["--text-secondary", "Setpoint", "sp", 2, " in."],
+                    ["--series-3", "True static", "true", 3, " in."], ["--series-2", "Command", "out", 1, " %"],
+                    ["--series-3", "Actual speed", "speed", 1, " %"], ["--series-1", "Airflow", "cfm", 0, " cfm"],
+                    ["--text-secondary", "Demand", "demand", 0, " cfm"], ["", "Discharge", "discharge", 2, " in."],
+                    ["", "Boxes satisfied", "satisfied", 0, ""], ["", "Gain", "gain", 4, " in./%"]],
+            "scores": {"digits": 2, "iae_units": "in.·s", "peaks": [["Peak static", "peak_pv", 2, " in."],
+                                                                    ["Peak discharge", "peak_discharge", 2, " in."]]},
+            "controls": "ahu_startup_static",
+        }
+
+    def tiles(self) -> List[Dict[str, Any]]:
+        s, sp = self.signals, self.loop()["setpoint"]
+        return [
+            {"label": "Duct static", "text": f"{s['duct_static']:.2f} in."},
+            {"label": "Setpoint", "text": "not written" if sp is None else f"{sp:.2f} in."},
+            {"label": "Speed command", "text": f"{float(self.inputs['sf_spd_cmd']):.1f} %"},
+            {"label": "Actual speed", "text": f"{s['sf_speed']:.1f} %"},
+            {"label": "Process gain now", "text": f"{s['process_gain']:.3f} in./%"},
+            {"label": "Boxes satisfied", "text": f"{s['boxes_satisfied']} / {len(self.boxes)}"},
+            {"label": "Fan", "status": {"ok": bool(s["sf_status"]), "good": "Running",
+                                        "bad": "Not proven" if self.inputs["sf_ss"] else "Off",
+                                        "warn": not self.inputs["sf_ss"]}},
+            {"label": "High static switch", "status": {"ok": bool(s["hi_static"]), "good": "Normal", "bad": "Tripped"}},
+        ]
+
     def box_table(self) -> List[Dict[str, Any]]:
         """Per-box state for the page's box strip (ordered as in the duct)."""
         return [{"tag": b.tag, "pos": round(b.pos * 100, 1), "cfm": round(b.q, 0), "sp": round(b.flow_sp, 0),
                  "inlet": round(b.p_inlet, 3), "tap": round(b.p_tap, 3), "satisfied": b.satisfied,
+                 "manual_sp": b.sp_override is not None, "max_cfm": b.box_max_cfm, "min_cfm": b.box_min_cfm,
                  "starved": b.starved, "trunk_position": b.trunk_position, "branch_loss_in": b.branch_loss_in}
                 for b in self.boxes]

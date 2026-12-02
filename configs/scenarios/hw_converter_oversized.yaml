@@ -1,0 +1,35 @@
+# Scenario 2: HW converter with an oversized steam valve (docs/HW_CONVERTER_DESIGN.md)
+#
+# The trainee's controller starts the HW pump (hwp_ss) and runs the HWS loop:
+# hws_1 (F) in, steam valve command (0-100 %) out. Setpoint 140 F.
+# The valve's stem moves through the first 18 % of stroke with no steam;
+# a steady 28 % would drive HWS to 215 F at half load.
+# Every value under params is optional; defaults are in pidsim/scenarios/hw_converter.py.
+
+scenario: hw_converter
+template: ../templates/pid_sim_hw_converter.yaml
+title: HW converter, oversized steam valve
+description: >
+  Steam-to-hot-water converter on a 140 F loop. The steam valve is badly
+  oversized: nothing happens for the first 18 % of stroke, then a few percent
+  carries the whole load. Loop starts at 100 F with the pump off.
+
+params:
+  load_pct: 50
+  steam_psig: 15
+  valve_dead_pct: 18
+  cal_cmd_pct: 28          # a steady 28 % ...
+  cal_hws_f: 215           # ... drives HWS to 215 F ...
+  cal_load_pct: 50         # ... at half load
+  stroke_s: 75
+  hl_setpoint_f: 200
+  init_temp_f: 100
+
+initial:
+  hwp_ss: false
+  stm_vlv_cmd: 0
+
+timeline: []
+  # examples:
+  # - { at: 900, set_load: 90 }          # morning warm-up load
+  # - { at: 1500, steam_dip: 8 }         # boiler plant pressure sags to 8 psig for dip_s

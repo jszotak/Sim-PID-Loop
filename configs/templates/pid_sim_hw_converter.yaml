@@ -1,0 +1,108 @@
+# ===========================================================================
+#  Template: PID-SIM device for the HW converter scenarios (scenario 2 and
+#  its variants: oversized and right-sized steam valve). Both use these
+#  points, so the controller program does not change between them.
+#
+#  Points list:
+#    controller -> simulator : HW pump start/stop      (simulator BO-1 HWP_SS)
+#    controller -> simulator : steam valve command     (simulator AO-1 STM_VLV_CMD, 0-100 %)
+#    controller -> simulator : loop setpoint           (simulator AV-1 LOOP_SP, optional, for the trend)
+#    simulator -> controller : HW supply temperature   (object hws_{n}, Out_Of_Service AI, F)
+#    simulator -> controller : HW return temperature   (object hwr_{n}, Out_Of_Service AI, F)
+#    simulator -> controller : HW pump status          (object hwp_status_{n}, Out_Of_Service BI)
+#    simulator -> controller : high limit aquastat     (object hws_hi_lim_{n}, Out_Of_Service BI, closed = normal)
+#
+#  {n} comes from the instance's vars (bench-1.yaml: n: 1, so hws_1).
+#  The object numbers BO-1, AO-1 and AV-1 are the same as scenario 1's.
+# ===========================================================================
+
+model_name: PID Loop Tuning Simulator
+description: Steam-to-hot-water converter process for PID tuning
+
+# --- Objects the controller writes (network output microblocks) -------------
+commands:
+  - object: binary-output,1
+    name: HWP_SS
+    input: hwp_ss
+    description: HW pump start/stop
+    active_text: Start
+    inactive_text: Stop
+    relinquish_default: false
+  - object: analog-output,1
+    name: STM_VLV_CMD
+    input: stm_vlv_cmd
+    description: Steam valve command (PID output)
+    units: percent
+    relinquish_default: 0.0
+    min: 0
+    max: 100
+    cov_increment: 0.1
+  - object: analog-value,1
+    name: LOOP_SP
+    input: loop_sp
+    description: HWS setpoint, written by the controller for the trend (-1 = not used)
+    units: degreesFahrenheit
+    relinquish_default: -1.0
+    cov_increment: 0.1
+
+# --- Values the simulator writes into the controller -------------------------
+#  The inputs must be Out_Of_Service; they are found by object name.
+controller:
+  min_interval: 0.25
+  tick_s: 0.1
+  writes:
+    - name: HW supply temperature
+      signal: hws
+      object_name: hws_{n}
+      demo_object: analog-input,1
+      deadband: 0.1                   # F
+      heartbeat: 5
+    - name: HW return temperature
+      signal: hwr
+      object_name: hwr_{n}
+      demo_object: analog-input,2
+      deadband: 0.2
+      heartbeat: 10
+    - name: HW pump status
+      signal: hwp_status
+      object_name: hwp_status_{n}
+      demo_object: binary-input,1
+      heartbeat: 10
+    - name: High limit aquastat
+      signal: hws_hi_lim
+      object_name: hws_hi_lim_{n}
+      demo_object: binary-input,2
+      heartbeat: 10
+
+# --- Read-only troubleshooting points on the simulator ------------------------
+monitor:
+  - { object: "analog-input,1",   name: HWS,             signal: hws, cov_increment: 0.1 }   # Mode B: read it with a network input
+  - { object: "analog-value,101", name: HWS_ACTUAL,      signal: hws_actual, cov_increment: 0.1 }
+  - { object: "analog-value,102", name: STEM_POSITION,   signal: stem_pos, cov_increment: 0.1 }
+  - { object: "analog-value,103", name: STEAM_FLOW,      signal: steam_lbh, cov_increment: 10 }
+  - { object: "analog-value,104", name: HEAT_TO_WATER,   signal: heat_mbh, cov_increment: 10 }
+  - { object: "analog-value,105", name: BUILDING_LOAD,   signal: load_mbh, cov_increment: 10 }
+  - { object: "analog-value,106", name: SHELL_PRESSURE,  signal: shell_psig, cov_increment: 0.1 }
+  - { object: "analog-value,107", name: HW_FLOW,         signal: hw_gpm, cov_increment: 1 }
+  - { object: "analog-value,108", name: PROCESS_GAIN,    signal: process_gain, cov_increment: 0.1 }
+  - { object: "analog-value,109", name: CONVERTER_TEMP,  signal: conv_temp, cov_increment: 0.1 }
+  - { object: "analog-value,110", name: STEADY_GAIN,     signal: steady_gain, cov_increment: 0.1 }
+  - { object: "binary-value,101", name: HW_PUMP_STATUS,  signal: hwp_status, active_text: Running, inactive_text: Off }
+  - { object: "binary-value,102", name: HIGH_LIMIT_OK,   signal: hws_hi_lim, active_text: Normal, inactive_text: Tripped }
+
+# --- --demo: the mock controller's PID ---------------------------------------
+#  Output low limit 17 %: the output never goes back through the valve's dead band.
+demo:
+  setpoint: 140
+  kp: 1.0
+  ti_s: 60
+  td_s: 0
+  interval_s: 1.0
+  out_min: 17
+  status_signal: hwp_status
+
+# ---------------------------------------------------------------------------
+#  Signals (hw_converter):
+#    hws hws_actual hwr conv_temp hwp_status hws_hi_lim stem_pos steam_lbh
+#    heat_mbh load_mbh shell_psig hw_gpm process_gain steady_gain
+#  Inputs:  hwp_ss  stm_vlv_cmd  loop_sp

@@ -33,7 +33,7 @@ class VavBox:
     trunk_position: float = 0.5      # 0 = at the fan, 1 = end of the trunk
     branch_loss_in: float = 0.2      # branch duct loss at box_max_cfm
     open_static_in: float = 0.6      # inlet static that delivers box_max_cfm fully open
-    stroke_s: float = 90.0           # damper actuator full stroke
+    stroke_s: float = 150.0          # damper actuator full stroke
     deadband_pct: float = 5.0        # airflow deadband, % of setpoint
     full_speed_error_pct: float = 25.0
     leak: float = 0.01
@@ -50,6 +50,7 @@ class VavBox:
     stuck_at: float | None = None    # fault: damper stuck at this position
     branch_closed: bool = False      # fault: fire damper closed in the branch
     loop_gain: float = 1.0           # >1 makes the box loop hunt
+    sp_override: float | None = None  # instructor's airflow setpoint for this box (None = follow demand)
     _drive: float = field(default=0.0, repr=False)
 
     def __post_init__(self) -> None:
@@ -92,6 +93,10 @@ class VavBox:
     # ----- box controller ---------------------------------------------------
 
     def set_demand(self, demand_pct: float) -> None:
+        """Airflow setpoint from the scenario demand, unless the instructor set this box by hand."""
+        if self.sp_override is not None:
+            self.flow_sp = max(0.0, min(self.box_max_cfm, self.sp_override))
+            return
         sp = self.box_max_cfm * self.demand_factor * demand_pct / 100.0
         self.flow_sp = max(self.box_min_cfm, min(self.box_max_cfm, sp))
 

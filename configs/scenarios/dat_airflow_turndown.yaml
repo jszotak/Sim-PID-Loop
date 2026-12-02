@@ -1,0 +1,23 @@
+# Scenario 6 variant: the airflow ramps from 10,000 to 4,000 cfm over 20 minutes,
+# starting at 10 minutes, and comes back at 45 minutes.
+
+scenario: dat_chw_valve
+template: ../templates/pid_sim_dat.yaml
+title: DAT on the CHW valve, airflow turndown
+description: >
+  The VAV boxes close through the afternoon: 10,000 cfm down to 4,000 over 20
+  minutes. Watch one tuning as the gain and the dead time grow.
+
+params:
+  sa_cfm: 10000
+  mat_f: 78
+  mat_dp_f: 60
+  chws_f: 44
+
+initial:
+  sf_ss: false
+  chw_cmd: 0
+
+timeline:
+  - { at: 600, airflow_ramp: "4000/1200" }
+  - { at: 2700, airflow_ramp: "10000/300" }

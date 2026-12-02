@@ -1,0 +1,102 @@
+# ===========================================================================
+#  Template: PID-SIM device for the building static scenarios (scenario 5 and
+#  its variants). They all use these points, so the controller program does
+#  not change between them.
+#
+#  Points list:
+#    controller -> simulator : relief fan start/stop     (simulator BO-1 RLF_SS)
+#    controller -> simulator : relief fan speed command  (simulator AO-1 RLF_SPD_CMD, 0-100 %)
+#    controller -> simulator : loop setpoint             (simulator AV-1 LOOP_SP, optional, for the trend)
+#    simulator -> controller : building static           (object bldg_static_{n}, Out_Of_Service AI, in. w.c.)
+#    simulator -> controller : relief fan status         (object rlf_status_{n}, Out_Of_Service BI)
+#    simulator -> controller : economizer position       (object econ_pos_{n}, Out_Of_Service AI, %)
+#    simulator -> controller : supply airflow            (object sa_cfm_{n}, Out_Of_Service AI, cfm)
+#
+#  The loop is DIRECT acting: building above setpoint speeds the relief fan up.
+#  The AHU and economizer run inside the simulator.
+#  {n} comes from the instance's vars (bench-1.yaml: n: 1, so bldg_static_1).
+# ===========================================================================
+
+model_name: PID Loop Tuning Simulator
+description: Building static pressure on the relief fan
+
+commands:
+  - object: binary-output,1
+    name: RLF_SS
+    input: rlf_ss
+    description: Relief fan start/stop
+    active_text: Start
+    inactive_text: Stop
+    relinquish_default: false
+  - object: analog-output,1
+    name: RLF_SPD_CMD
+    input: rlf_spd_cmd
+    description: Relief fan speed command (PID output, direct acting)
+    units: percent
+    relinquish_default: 0.0
+    min: 0
+    max: 100
+    cov_increment: 0.1
+  - object: analog-value,1
+    name: LOOP_SP
+    input: loop_sp
+    description: Building static setpoint, written by the controller for the trend (-1 = not used)
+    units: inchesOfWater
+    relinquish_default: -1.0
+    cov_increment: 0.001
+
+controller:
+  min_interval: 0.25
+  tick_s: 0.1
+  writes:
+    - name: Building static
+      signal: bldg_static
+      object_name: bldg_static_{n}
+      demo_object: analog-input,1
+      deadband: 0.002                 # in. w.c.
+      heartbeat: 5
+    - name: Relief fan status
+      signal: rlf_status
+      object_name: rlf_status_{n}
+      demo_object: binary-input,1
+      heartbeat: 10
+    - name: Economizer position
+      signal: econ_pos
+      object_name: econ_pos_{n}
+      demo_object: analog-input,2
+      deadband: 0.5
+      heartbeat: 30
+    - name: Supply airflow
+      signal: sa_cfm
+      object_name: sa_cfm_{n}
+      demo_object: analog-input,3
+      deadband: 50
+      heartbeat: 30
+
+monitor:
+  - { object: "analog-input,1",   name: BLDG_STATIC,     signal: bldg_static, cov_increment: 0.002 }   # Mode B: read it with a network input
+  - { object: "analog-value,101", name: STATIC_ACTUAL,   signal: bldg_static_actual, cov_increment: 0.002 }
+  - { object: "analog-value,102", name: RELIEF_SPEED,    signal: rlf_speed, cov_increment: 0.5 }
+  - { object: "analog-value,103", name: OA_FLOW,         signal: oa_cfm, cov_increment: 50 }
+  - { object: "analog-value,104", name: RELIEF_FLOW,     signal: relief_cfm, cov_increment: 50 }
+  - { object: "analog-value,105", name: EXHAUST_FLOW,    signal: exhaust_cfm, cov_increment: 50 }
+  - { object: "analog-value,106", name: LEAKAGE,         signal: leak_cfm, cov_increment: 50 }
+  - { object: "analog-value,107", name: WIND_AT_REF,     signal: wind, cov_increment: 0.002 }
+  - { object: "analog-value,108", name: PROCESS_GAIN,    signal: process_gain, cov_increment: 0.0002 }
+  - { object: "binary-value,101", name: RELIEF_STATUS,   signal: rlf_status, active_text: Running, inactive_text: Off }
+
+# --- --demo: the mock controller's PID (direct acting, low gain, long integral) ----
+demo:
+  setpoint: 0.05
+  kp: 200
+  ti_s: 30
+  td_s: 0
+  interval_s: 1.0
+  reverse: false
+  status_signal: rlf_status
+
+# ---------------------------------------------------------------------------
+#  Signals (building_static):
+#    bldg_static bldg_static_actual econ_pos sa_cfm rlf_status rlf_speed oa_cfm
+#    relief_cfm exhaust_cfm leak_cfm wind process_gain
+#  Inputs:  rlf_ss  rlf_spd_cmd  loop_sp

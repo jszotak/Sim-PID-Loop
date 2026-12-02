@@ -116,7 +116,7 @@ def resolve_instance(inst: Dict[str, Any], base_dir: Path, index: int) -> Dict[s
 
 def validate(cfg: Dict[str, Any]) -> None:
     host = cfg["host"]
-    for key in ("name", "device_instance", "address", "ip_network", "virtual_network"):
+    for key in ("name", "device_instance", "ip_network", "virtual_network"):   # address: may come from --address
         if key not in host:
             raise ConfigError(f"host.{key} is required")
     if int(host["ip_network"]) == int(host["virtual_network"]):
@@ -153,3 +153,38 @@ def validate(cfg: Dict[str, Any]) -> None:
         for w in ctl.get("writes", []) or []:
             if not (w.get("object_name") or w.get("object")):
                 raise ConfigError(f"{name}: controller write for {w.get('signal')} needs object_name or object")
+
+
+def scenario_template(scenario_path: str) -> str | None:
+    """The points template a scenario YAML names (`template:`, relative to the scenario file), or None."""
+    path = Path(scenario_path)
+    cfg = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    tpl = cfg.get("template") if isinstance(cfg, dict) else None
+    return str((path.parent / tpl).resolve()) if tpl else None
+
+
+# controller settings that belong to the bench (command line / host file), not to a scenario's points
+BENCH_CONTROLLER_KEYS = ("device_instance", "address", "enabled")
+
+
+def with_template(inst: Dict[str, Any], template_path: str) -> Dict[str, Any]:
+    """
+    The instance with another points template: the template's commands,
+    monitor points, controller writes and demo settings replace the current
+    ones; the bench settings (device instance, MAC, controller device and
+    address, vars) stay. Used when the instructor switches to a scenario that
+    needs different points.
+    """
+    tpath = Path(template_path).resolve()
+    tpl = yaml.safe_load(tpath.read_text(encoding="utf-8")) or {}
+    values = {"name": inst["name"], "mac": inst["mac"], "device_instance": inst["device_instance"],
+              **(inst.get("vars") or {})}
+    tpl = _substitute(tpl, values)
+    out = {k: v for k, v in inst.items() if k not in ("commands", "monitor", "demo", "model_name", "description")}
+    for key in ("commands", "monitor", "demo", "model_name", "description"):
+        if key in tpl:
+            out[key] = copy.deepcopy(tpl[key])
+    bench = {k: v for k, v in (inst.get("controller") or {}).items() if k in BENCH_CONTROLLER_KEYS}
+    out["controller"] = {**copy.deepcopy(tpl.get("controller") or {}), **bench}
+    out["_template"] = str(tpath)
+    return out

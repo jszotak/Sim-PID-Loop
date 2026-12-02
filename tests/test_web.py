@@ -6,6 +6,8 @@ import asyncio
 from pathlib import Path
 
 import pytest
+
+from pidsim.scenarios.base import Scenario
 from aiohttp.test_utils import TestClient, TestServer
 
 from pidsim.config import load_host_config
@@ -96,6 +98,22 @@ def test_actions_faults_params_mark_scoring():
     with_client(t)
 
 
+def test_one_box_setpoint_from_the_page():
+    async def t(host, client):
+        run_unit(host, 2)
+        r = await client.post("/api/action", json={"name": "box_sp", "value": {"box": "VAV-4", "cfm": 700}})
+        assert (await r.json())["ok"]
+        assert host.unit().model.find_box("VAV-4").flow_sp == 700
+        assert host.unit().trend.mark_label == "VAV-4 setpoint 700 cfm"
+        st = await (await client.get("/api/state")).json()
+        assert [b["manual_sp"] for b in st["boxes"]].count(True) == 1
+        r = await client.post("/api/action", json={"name": "box_sp", "value": {"box": "VAV-4", "cfm": 99999}})
+        assert r.status == 400
+        r = await client.post("/api/action", json={"name": "box_sp", "value": {"box": "VAV-4", "cfm": None}})
+        assert (await r.json())["ok"] and host.unit().trend.mark_label == "VAV-4 setpoint follows demand"
+    with_client(t)
+
+
 def test_reset_scenario_whitelist_and_saved_runs():
     async def t(host, client):
         run_unit(host, 20)
@@ -120,10 +138,14 @@ def test_reset_scenario_whitelist_and_saved_runs():
 def test_setpoint_change_moves_the_mark():
     tr = Trend()
 
-    class M:
+    class M(Scenario):
+        PV, PV_UNITS = "duct_static", "in."
         sim_time = 0.0
         signals = {"duct_static": 1.0}
         sp = 1.5
+
+        def __init__(self):
+            pass
 
         def loop(self):
             return {"pv": 1.0, "output": 50.0, "setpoint": self.sp}

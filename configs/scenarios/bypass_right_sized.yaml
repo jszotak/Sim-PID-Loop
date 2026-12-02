@@ -1,0 +1,21 @@
+# Scenario 4 variant: a bypass valve sized for the chiller's minimum flow (Cv 140)
+# instead of line size. Same points and program: compare.
+
+scenario: min_flow_bypass
+template: ../templates/pid_sim_bypass.yaml
+title: Bypass, right-sized valve (fast pump loop)
+description: >
+  The bypass valve is sized for minimum flow, so it works in the middle of its
+  stroke and moves the DP far less. Same fast pump loop and load drop.
+
+params:
+  load_pct: 60
+  pump_loop: fast
+  bypass_cv: 140
+
+initial:
+  plant_en: false
+  byp_cmd: 0
+
+timeline:
+  - { at: 180, load_ramp: "10/30" }

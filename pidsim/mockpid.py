@@ -16,6 +16,9 @@ can be exercised without hardware.
   useful to show what windup looks like.
 - Disabled: output goes to out_min and the integral resets, unless
   run_while_disabled is True (the "PID left running with the fan off" case).
+- Optional output rate limit, a separate block after the PID like a ramp
+  microblock: rate_up / rate_down in % per second (0 = none). The PID's own
+  integral keeps working on its unramped output, as it would in the program.
 """
 
 from __future__ import annotations
@@ -35,19 +38,32 @@ class MockPid:
     reverse: bool = True
     anti_windup: bool = True
     run_while_disabled: bool = False
+    rate_up: float = 0.0             # % per s, 0 = no limit
+    rate_down: float = 0.0
 
     out: float = 0.0
+    ramped: float = 0.0              # output after the rate limit (what is written)
     integral: float = 0.0
     _last_err: float | None = None
     _timer: float = 0.0
 
     def reset(self) -> None:
         self.out, self.integral, self._last_err, self._timer = self.out_min, 0.0, None, 0.0
+        self.ramped = self.out_min
+
+    def _ramp(self, dt: float) -> float:
+        target = self.out
+        if self.rate_up > 0 and target > self.ramped:
+            target = min(target, self.ramped + self.rate_up * dt)
+        if self.rate_down > 0 and target < self.ramped:
+            target = max(target, self.ramped - self.rate_down * dt)
+        self.ramped = target
+        return target
 
     def step(self, h: float, pv: float, sp: float, enabled: bool = True) -> float:
         self._timer -= h
         if self._timer > 1e-9:
-            return self.out
+            return self.ramped if (self.rate_up or self.rate_down) else self.out
         self._timer += self.interval_s
         if not enabled and not self.run_while_disabled:
             self.reset()
@@ -63,4 +79,7 @@ class MockPid:
         if not self.anti_windup or out == raw or (raw > self.out_max and err < 0) or (raw < self.out_min and err > 0):
             self.integral = new_int
         self.out = out
+        if self.rate_up or self.rate_down:
+            return self._ramp(dt)
+        self.ramped = out
         return out

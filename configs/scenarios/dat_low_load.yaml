@@ -1,0 +1,21 @@
+# Scenario 6 variant: low load, 4,000 cfm. The valve works near 30 % open, the
+# water takes minutes to get through the coil, and each 1 % counts for more.
+
+scenario: dat_chw_valve
+template: ../templates/pid_sim_dat.yaml
+title: DAT on the CHW valve, low load (4,000 cfm)
+description: >
+  Same coil at 4,000 cfm. About twice the gain and about five times the dead time
+  of design load. Does the design-load tuning still behave?
+
+params:
+  sa_cfm: 4000
+  mat_f: 78
+  mat_dp_f: 60
+  chws_f: 44
+
+initial:
+  sf_ss: false
+  chw_cmd: 0
+
+timeline: []

@@ -1,0 +1,21 @@
+# Scenario 4 variant: a slow pump DP loop. The bypass has to carry the flow while
+# the pump takes its time.
+
+scenario: min_flow_bypass
+template: ../templates/pid_sim_bypass.yaml
+title: Bypass, slow pump loop
+description: >
+  Same plant and load drop with a slow pump DP loop: DP stays off its setpoint
+  longer after every bypass move.
+
+params:
+  load_pct: 60
+  pump_loop: slow
+  bypass_cv: 1000
+
+initial:
+  plant_en: false
+  byp_cmd: 0
+
+timeline:
+  - { at: 180, load_ramp: "10/30" }

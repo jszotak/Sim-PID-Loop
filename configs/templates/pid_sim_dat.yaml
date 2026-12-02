@@ -1,0 +1,108 @@
+# ===========================================================================
+#  Template: PID-SIM device for the DAT / CHW valve scenarios (scenario 6 and
+#  its variants). They all use these points, so the controller program does
+#  not change between them.
+#
+#  Points list:
+#    controller -> simulator : supply fan start/stop       (simulator BO-1 SF_SS)
+#    controller -> simulator : CHW valve command           (simulator AO-1 CHW_VLV_CMD, 0-100 %)
+#    controller -> simulator : loop setpoint               (simulator AV-1 LOOP_SP, optional, for the trend)
+#    simulator -> controller : discharge air temperature   (object dat_{n}, Out_Of_Service AI, F)
+#    simulator -> controller : mixed air temperature       (object mat_{n}, Out_Of_Service AI, F)
+#    simulator -> controller : supply fan status           (object sf_status_{n}, Out_Of_Service BI)
+#    simulator -> controller : supply airflow              (object sa_cfm_{n}, Out_Of_Service AI, cfm)
+#    simulator -> controller : CHW supply temperature      (object chws_temp_{n}, Out_Of_Service AI, F)
+#
+#  The loop is DIRECT acting: DAT above setpoint opens the valve.
+#  {n} comes from the instance's vars (bench-1.yaml: n: 1, so dat_1).
+# ===========================================================================
+
+model_name: PID Loop Tuning Simulator
+description: AHU cooling coil, discharge air temperature on the chilled water valve
+
+commands:
+  - object: binary-output,1
+    name: SF_SS
+    input: sf_ss
+    description: Supply fan start/stop
+    active_text: Start
+    inactive_text: Stop
+    relinquish_default: false
+  - object: analog-output,1
+    name: CHW_VLV_CMD
+    input: chw_cmd
+    description: CHW valve command (PID output, direct acting)
+    units: percent
+    relinquish_default: 0.0
+    min: 0
+    max: 100
+    cov_increment: 0.1
+  - object: analog-value,1
+    name: LOOP_SP
+    input: loop_sp
+    description: DAT setpoint, written by the controller for the trend (-1 = not used)
+    units: degreesFahrenheit
+    relinquish_default: -1.0
+    cov_increment: 0.1
+
+controller:
+  min_interval: 0.25
+  tick_s: 0.1
+  writes:
+    - name: Discharge air temperature
+      signal: dat
+      object_name: dat_{n}
+      demo_object: analog-input,1
+      deadband: 0.1                   # F
+      heartbeat: 5
+    - name: Mixed air temperature
+      signal: mat
+      object_name: mat_{n}
+      demo_object: analog-input,2
+      deadband: 0.2
+      heartbeat: 30
+    - name: Supply fan status
+      signal: sf_status
+      object_name: sf_status_{n}
+      demo_object: binary-input,1
+      heartbeat: 10
+    - name: Supply airflow
+      signal: sa_cfm
+      object_name: sa_cfm_{n}
+      demo_object: analog-input,3
+      deadband: 50
+      heartbeat: 30
+    - name: CHW supply temperature
+      signal: chws_temp
+      object_name: chws_temp_{n}
+      demo_object: analog-input,4
+      deadband: 0.2
+      heartbeat: 30
+
+monitor:
+  - { object: "analog-input,1",   name: DAT,             signal: dat, cov_increment: 0.1 }   # Mode B: read it with a network input
+  - { object: "analog-value,101", name: DAT_ACTUAL,      signal: dat_actual, cov_increment: 0.1 }
+  - { object: "analog-value,102", name: VALVE_POSITION,  signal: vlv_pos, cov_increment: 0.1 }
+  - { object: "analog-value,103", name: CHW_FLOW,        signal: chw_gpm, cov_increment: 0.5 }
+  - { object: "analog-value,104", name: CHW_RETURN,      signal: chwr_temp, cov_increment: 0.1 }
+  - { object: "analog-value,105", name: COIL_LOAD,       signal: coil_mbh, cov_increment: 5 }
+  - { object: "analog-value,106", name: COIL_SENSIBLE,   signal: sens_mbh, cov_increment: 5 }
+  - { object: "analog-value,107", name: COIL_DEAD_TIME,  signal: transit_s, cov_increment: 1 }
+  - { object: "analog-value,108", name: PROCESS_GAIN,    signal: process_gain, cov_increment: 0.01 }
+  - { object: "binary-value,101", name: FAN_STATUS,      signal: sf_status, active_text: Running, inactive_text: Off }
+
+# --- --demo: the mock controller's PID (direct acting) -----------------------
+demo:
+  setpoint: 55
+  kp: 15
+  ti_s: 90
+  td_s: 0                             # derivative on a +/-0.1 F sensor kicks the valve command; see the design doc
+  interval_s: 1.0
+  reverse: false
+  status_signal: sf_status
+
+# ---------------------------------------------------------------------------
+#  Signals (dat_chw_valve):
+#    dat dat_actual mat sf_status sa_cfm chws_temp vlv_pos chw_gpm chwr_temp
+#    coil_mbh sens_mbh transit_s process_gain
+#  Inputs:  sf_ss  chw_cmd  loop_sp

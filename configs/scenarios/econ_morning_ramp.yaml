@@ -1,0 +1,22 @@
+# Scenario 3 variant: OAT climbs from 5 F to 50 F over 2 hours (22.5 F/h), and
+# stops there. Watch one tuning go from hunting (cold) to sluggish (mild).
+# In demo mode, run it faster with --speed.
+
+scenario: economizer_mat
+template: ../templates/pid_sim_economizer.yaml
+title: Economizer MAT, morning warm-up (5 to 50 F)
+description: >
+  OAT rises 5 F to 50 F over two hours. The gain at the operating point falls by
+  about 3x on the way: a fixed tuning goes from hunting to sluggish.
+
+params:
+  oat_f: 5
+  rat_f: 72
+  oat_ramp_f_h: 22.5
+
+initial:
+  sf_ss: false
+  econ_cmd: 0
+
+timeline:
+  - { at: 7200, oat_ramp: 0 }

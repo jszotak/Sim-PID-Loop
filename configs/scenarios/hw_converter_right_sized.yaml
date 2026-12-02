@@ -1,0 +1,27 @@
+# Scenario 2, right-sized valve: same converter, loop and points as
+# hw_converter_oversized.yaml, so the same controller program runs it.
+# The valve has no dead band and holds 140 F at full load about 75 % open.
+
+scenario: hw_converter
+template: ../templates/pid_sim_hw_converter.yaml
+title: HW converter, right-sized steam valve
+description: >
+  The same converter with a properly sized steam valve: no dead band, and the
+  design load is about 75 % open. Compare a tuning here with the oversized valve.
+
+params:
+  load_pct: 50
+  steam_psig: 15
+  valve_dead_pct: 0
+  cal_cmd_pct: 75          # a steady 75 % ...
+  cal_hws_f: 140           # ... holds 140 F ...
+  cal_load_pct: 100        # ... at full load
+  stroke_s: 75
+  hl_setpoint_f: 200
+  init_temp_f: 100
+
+initial:
+  hwp_ss: false
+  stm_vlv_cmd: 0
+
+timeline: []

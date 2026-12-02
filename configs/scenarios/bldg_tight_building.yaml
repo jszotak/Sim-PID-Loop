@@ -1,0 +1,22 @@
+# Scenario 5 variant: a tight building (about 1,000 cfm of leakage at 0.05 in.):
+# about twice the gain of the leaky one, the same wind.
+
+scenario: building_static
+template: ../templates/pid_sim_building_static.yaml
+title: Building static, tight building (windy)
+description: >
+  A tight envelope: with the relief fan off, the economizer opening would push the
+  building past 1 in. The gain is about twice the leaky building's.
+
+params:
+  econ_pct: 20
+  wind_in: 0.02
+  leak_c: 7300
+
+initial:
+  rlf_ss: false
+  rlf_spd_cmd: 0
+
+timeline:
+  - { at: 180, econ_to: 100 }
+  - { at: 900, econ_to: 20 }

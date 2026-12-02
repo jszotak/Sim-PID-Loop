@@ -1,0 +1,26 @@
+# Scenario 5 variant: economizer at 70 %, with a run of everyday disturbances.
+
+scenario: building_static
+template: ../templates/pid_sim_building_static.yaml
+title: Building static, a busy afternoon
+description: >
+  Economizer at 70 %. Lobby doors, exhaust fans stopping and starting, a VAV
+  airflow drop and a gusty spell, one after another.
+
+params:
+  econ_pct: 70
+  wind_in: 0.02
+  leak_c: 21850
+
+initial:
+  rlf_ss: false
+  rlf_spd_cmd: 0
+
+timeline:
+  - { at: 240, doors: true }
+  - { at: 360, exhaust: false }
+  - { at: 540, exhaust: true }
+  - { at: 720, set_sa: 7000 }
+  - { at: 900, gust_burst: true }
+  - { at: 1080, set_sa: 10000 }
+  - { at: 1200, doors: true }

@@ -7,9 +7,11 @@
 #    controller -> simulator : fan start/stop         (simulator BO-1 SF_SS)
 #    controller -> simulator : fan speed command      (simulator AO-1 SF_SPD_CMD, 0-100 %)
 #    controller -> simulator : loop setpoint          (simulator AV-1 LOOP_SP, optional, for the trend)
-#    simulator -> controller : duct static            (object duct_static, Out_Of_Service AI, 0-5 in. w.c.)
-#    simulator -> controller : fan status             (object sf_status, Out_Of_Service BI)
-#    simulator -> controller : high static switch     (object hi_static, Out_Of_Service BI, closed = normal)
+#    simulator -> controller : duct static            (object duct_static_{n}, Out_Of_Service AI, 0-5 in. w.c.)
+#    simulator -> controller : fan status             (object sf_status_{n}, Out_Of_Service BI)
+#    simulator -> controller : high static switch     (object hi_static_{n}, Out_Of_Service BI, closed = normal)
+#
+#  {n} comes from the instance's vars (bench-1.yaml: n: 1, so duct_static_1).
 #
 #  Change orders: add / remove entries under commands, monitor and
 #  controller.writes. Signals and inputs are listed at the bottom.
@@ -53,18 +55,18 @@ controller:
   writes:
     - name: Duct static
       signal: duct_static
-      object_name: duct_static
+      object_name: duct_static_{n}
       demo_object: analog-input,1
       deadband: 0.005                 # in. w.c.
       heartbeat: 5
     - name: Fan status
       signal: sf_status
-      object_name: sf_status
+      object_name: sf_status_{n}
       demo_object: binary-input,1
       heartbeat: 10
     - name: High static switch
       signal: hi_static
-      object_name: hi_static
+      object_name: hi_static_{n}
       demo_object: binary-input,2
       heartbeat: 10
 

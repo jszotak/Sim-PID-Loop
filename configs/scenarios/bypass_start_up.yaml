@@ -1,0 +1,21 @@
+# Scenario 4 variant: plant off at a night load (10 %). The trainee's enable starts
+# the pump; the chiller starts 30 s after flow is proven. The bypass has to be
+# open enough before the chiller starts, or it trips a few seconds later.
+
+scenario: min_flow_bypass
+template: ../templates/pid_sim_bypass.yaml
+title: Bypass, start-up at night load
+description: >
+  Plant off, building at 10 % load. Enable the plant: with the coil valves nearly
+  shut, the chiller's flow comes from the bypass or not at all.
+
+params:
+  load_pct: 10
+  pump_loop: medium
+  bypass_cv: 1000
+
+initial:
+  plant_en: false
+  byp_cmd: 0
+
+timeline: []
