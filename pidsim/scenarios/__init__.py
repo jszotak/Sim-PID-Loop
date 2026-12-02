@@ -22,8 +22,9 @@ import yaml
 
 from .ahu_startup_static import AhuStartupStatic
 from .base import Scenario
+from .hw_converter import HwConverter
 
-REGISTRY = {cls.TYPE: cls for cls in (AhuStartupStatic,)}
+REGISTRY = {cls.TYPE: cls for cls in (AhuStartupStatic, HwConverter)}
 
 
 def load_scenario(path: str | Path, seed: int | None = None, **param_overrides: Any) -> Scenario:
@@ -44,4 +45,4 @@ def load_scenario(path: str | Path, seed: int | None = None, **param_overrides: 
     return sc
 
 
-__all__ = ["REGISTRY", "Scenario", "load_scenario", "AhuStartupStatic"]
+__all__ = ["REGISTRY", "Scenario", "load_scenario", "AhuStartupStatic", "HwConverter"]
