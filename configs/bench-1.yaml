@@ -18,7 +18,7 @@ host:
   name: PID-BENCH-1
   device_instance: 4090000            # the router's own device instance
   # address: comes from --address (required unless --demo)
-  ip_network: 1                       # BACnet network number of the bench IP network:
+  ip_network: 2400                       # BACnet network number of the bench IP network:
                                       #   MUST match the number the controller / WebCTRL uses
                                       #   (or give --ip-network)
   virtual_network: 5090               # MUST be unique in the BACnet internetwork
